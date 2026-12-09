@@ -1,18 +1,16 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { checkDatabaseConnection } from '../src/services/health.service';
+import { prisma } from '../src/lib/prisma';
 
-// Replace the real DB check with a fake, so these tests don't need PostgreSQL running.
-jest.mock('../src/services/health.service', () => ({
-  checkDatabaseConnection: jest.fn(),
-}));
+// Fake database, so these tests don't need PostgreSQL running.
+jest.mock('../src/lib/prisma', () => ({ prisma: { $queryRaw: jest.fn() } }));
 
-const mockedCheckDatabaseConnection = jest.mocked(checkDatabaseConnection);
+const queryRaw = prisma.$queryRaw as unknown as jest.Mock;
 const app = createApp();
 
 describe('GET /api/health', () => {
   it('returns 200 when the database is reachable', async () => {
-    mockedCheckDatabaseConnection.mockResolvedValue('ok');
+    queryRaw.mockResolvedValue([{ '?column?': 1 }]);
 
     const response = await request(app).get('/api/health');
 
@@ -21,7 +19,8 @@ describe('GET /api/health', () => {
   });
 
   it('returns 503 when the database is down', async () => {
-    mockedCheckDatabaseConnection.mockResolvedValue('down');
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    queryRaw.mockRejectedValue(new Error('connection refused'));
 
     const response = await request(app).get('/api/health');
 

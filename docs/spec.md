@@ -25,7 +25,7 @@ Not in scope: protecting employers from bad freelancers beyond the refund rules 
 | **Admin**      | Resolve disputes, force-release or refund escrow, suspend users, view all contracts and payments                                       |
 
 - **Audience:** IT and tech projects (development, design, etc.). No specific country or market. This is a demo or portfolio product.
-- **Verification:** users must verify their email before they can post, bid, or pay. No ID/KYC checks. Stripe handles payout identity checks during Stripe Connect onboarding (test mode).
+- **Account checks:** no email verification and no ID/KYC checks. Stripe handles payout identity checks during Stripe Connect onboarding (test mode).
 - **Cost to users:** free to sign up and use. The platform earns only from commission (§3.7).
 
 ---
@@ -35,8 +35,8 @@ Not in scope: protecting employers from bad freelancers beyond the refund rules 
 ### 3.1 Accounts
 
 - Sign up and log in with email and password
-- Email verification
-- Each account picks a role at signup: Freelancer or Employer _(see Open Question Q1)_
+- Each account picks **one** role at signup: Freelancer or Employer (admins are never created through signup)
+- Login gives one JWT access token (no refresh token yet, see decisions D-003). When it expires, the user logs in again. Logout happens in the browser.
 
 ### 3.2 Profiles
 
@@ -85,7 +85,7 @@ Not in scope: protecting employers from bad freelancers beyond the refund rules 
 
 ### 3.9 Notifications
 
-- **In-app only**, with no email or SMS except the signup verification email
+- **In-app only**: the app sends no email or SMS
 - Triggers include: new bid, bid accepted, contract funded, new chat message, work delivered, changes requested, payment released, refund issued, cancellation requested or accepted, and dispute opened or resolved
 
 ### 3.10 Admin panel
@@ -104,7 +104,9 @@ Not in scope: protecting employers from bad freelancers beyond the refund rules 
 - Milestones and partial payments
 - Hourly or time-tracked contracts
 - Blocking or flagging contact details shared in chat (off-platform deals)
-- Email or SMS notifications (except email verification)
+- Sending email or SMS of any kind (verification, notifications)
+- "Forgot password" / password reset
+- Refresh tokens and "log out of all devices" (to be decided later)
 - Employers searching for and inviting freelancers directly (only job post + bids)
 - Real money: **Stripe test mode only**
 - _Probably out of scope, to confirm (Q10): mobile app, video calls, multiple currencies, teams/agencies, subscriptions, AI matching_
@@ -115,7 +117,7 @@ Not in scope: protecting employers from bad freelancers beyond the refund rules 
 
 | Entity                    | Key fields                                                                                                                                               |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **User**                  | email, password (hashed), role, email_verified, status (active/suspended), created_at                                                                    |
+| **User**                  | email (unique), password (hashed), full name, role, status (active/suspended), created_at                                                                |
 | **FreelancerProfile**     | user, bio, skills[], rate, portfolio items, location, Stripe connected account id, payout-ready flag                                                     |
 | **EmployerProfile**       | user, name/company, bio, location                                                                                                                        |
 | **Job**                   | employer, title, description, budget, deadline, category, attachments[], status                                                                          |
@@ -137,7 +139,7 @@ Not in scope: protecting employers from bad freelancers beyond the refund rules 
 
 ### 6.1 Happy path
 
-1. The employer and freelancer each sign up and verify their email.
+1. The employer and freelancer each sign up.
 2. The freelancer completes their profile and **must** connect Stripe (test mode) before bidding.
 3. The employer posts a job.
 4. The freelancer browses jobs and submits a bid.
@@ -204,12 +206,13 @@ A **mix** of the following:
 | 2026-12-09 | Freelancer disappears → full refund; declined card → contract stays unfunded |
 | 2026-12-09 | Every Stripe event processed once only                                       |
 | 2026-12-09 | Ratings & reviews **removed** from the MVP                                   |
+| 2026-12-09 | One role per account (Q1). No email of any kind, no forgot-password          |
+| 2026-12-09 | Auth = single JWT access token in localStorage, no refresh token (for now)   |
 
 ## 10. Open questions
 
 | #   | Question                                                                                         | Suggested default                              |
 | --- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| Q1  | Can one account be both freelancer and employer?                                                 | No: one role per account for the MVP (simpler) |
 | Q2  | Exact employer profile fields?                                                                   | Name/company, bio, location                    |
 | Q3  | Can a freelancer edit or withdraw a bid?                                                         | Yes, while the job is open                     |
 | Q4  | How long do the two sides get to agree before a dispute goes to the admin?                       | 3 days                                         |

@@ -2,20 +2,23 @@
 
 ## Where we are
 
-Slice 1 (project setup + walking skeleton) is **done, tested by Harshal and committed** on `feature`. Next is Slice 2 (auth): planning first, no code until Harshal says "go".
+Slice 1 is done and committed on `feature`. **Slice 2 (auth) is done and refactored**: simpler files, axios + RTK Query, toasts, shadcn/ui design with a landing page and light/dark mode. It's checked by Claude and **waiting for Harshal's browser test** and a commit. Next is Slice 3 (profiles + jobs).
 
 ## Done
 
-- Product spec → `docs/spec.md`. Decisions D-001 to D-007 → `docs/decisions.md`.
+- Product spec → `docs/spec.md`. Decisions D-001 to D-010 → `docs/decisions.md`.
 - **Slice 1 (done, tested by Harshal, 2026-12-09):**
   - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
-  - Frontend: Vite + React 19 + Tailwind 4 status page, `/api` proxy to the backend.
+  - Frontend: Vite + React 19 + Tailwind 4, `/api` proxy to the backend. (The status page was removed in Slice 2; `GET /api/health` stays.)
   - Root: `.gitignore`, Prettier config. README "Getting started". CLAUDE.md stack, commands and folder structure.
   - Checked by Claude: backend typecheck, build and tests pass. Frontend build, lint and format pass. Live calls return 503 "database: down" (placeholder password), a JSON 404, a JSON 400 for bad JSON, and a 502 through the proxy when the backend is off → page shows "unreachable".
+- **Slice 2 (code done, 2026-12-09):** auth (single JWT, no email, no refresh token), then refactored to fewer files with axios + RTK Query + toasts, plus the new design (shadcn/ui, landing page, light/dark). Checked by Claude: backend typecheck, build and 24 tests pass; frontend build and lint pass; live signup/login/me and every page load through the proxy; test users deleted.
+- Design plan for all pages → `docs/design.md`.
 
 ## In progress (exact next step)
 
-- Plan Slice 2 (auth) and get Harshal's library choices.
+- Harshal: run the Slice 2 checklist below, then ask Claude to commit Slice 2 on `feature`.
+- Then plan Slice 3.
 
 ## Next up
 
@@ -39,17 +42,30 @@ Rules for every slice:
   7. Run `npm test` (backend, 3 pass) and `npm run build` (both folders).
   8. `git status` must **not** list `backend/.env`.
 
-### Slice 2: Auth (signup, login, JWT + refresh token, email verification, roles)
+### Slice 2: Auth + design foundation ✅ code done, waiting for your test
 
-- **Goal:** sign up as Freelancer or Employer, verify your email, log in, stay logged in after a refresh, log out. Unverified users can't post, bid or pay.
-- **Decide first:** password hashing library (bcrypt or argon2), JWT library, dev email inbox (Mailtrap / Ethereal), request validation library (zod?), where the access and refresh tokens live.
-- **Files likely touched:** `prisma/schema.prisma` (`User`, `RefreshToken`, `EmailVerificationToken`), `routes|controllers|services/auth.*`, `services/email.service.ts`, `services/token.service.ts`, `middlewares/require-auth.middleware.ts`, `require-verified.middleware.ts`, `require-role.middleware.ts`, `validators/auth.validator.ts`, frontend `pages/SignupPage.tsx`, `LoginPage.tsx`, `VerifyEmailPage.tsx`, `context/AuthContext.tsx`, `api/auth.api.ts`, `http-client.ts` (automatic token refresh), React Router.
+- **Goal:** sign up as Freelancer or Employer, log in, stay logged in after F5, log out. Plus the app's look: landing page, auth screens, app shell, dashboard, light and dark mode.
+- **Built:**
+  - Backend (`users` table):
+    - `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me`.
+    - `auth.routes / controller / service / validator`, `auth.middleware` (requireAuth, requireRole).
+    - 24 Jest tests.
+  - Frontend:
+    - axios instance (`lib/axios.ts`) used by RTK Query (`app/api.ts`). Token in localStorage, saved by a listener in `app/store.ts`.
+    - Pages: `LandingPage`, `LoginPage`, `SignupPage` (split screen), `AppLayout` (role sidebar, mobile menu, user menu), `DashboardPage` (stats + getting-started checklist), 404.
+    - Sonner toasts. shadcn/ui with an emerald theme, light/dark toggle.
 - **How I test:**
-  - Sign up as each role, then refresh and stay logged in.
-  - Set the access token to expire after 1 minute in dev, wait, then click something: it still works.
-  - Log out, press Back, and get sent to login.
-  - A duplicate email or wrong password shows a clear error.
-  - The verification link works once. An edited token is rejected. "Resend" works.
+  1. `cd backend && npm test` → 24 pass. `npm run db:seed` → test users (password `Password123!`): `employer@freelancehub.test`, `freelancer@freelancehub.test`, `admin@freelancehub.test`. Start both apps.
+  2. Open http://localhost:5173 and scroll the **landing page**: hero, guarantees, how it works (switch Employers/Freelancers), escrow lifecycle, features, fees, FAQ (click to open), final call to action.
+  3. Click the **moon/sun** button: the whole site switches theme. Refresh: the theme is kept with no white flash.
+  4. Click **Hire talent**: signup opens with **Employer** already selected. Submit empty → field errors. Fill it in → toast "Welcome…" → dashboard.
+  5. Dashboard: greeting, 4 stat cards, getting-started checklist, empty activity. The sidebar shows Employer items ("Soon" for later slices).
+  6. **F5** → still logged in. Resize to mobile → the ☰ menu opens the sidebar.
+  7. Avatar menu → **Log out** → toast, then `/login`. Press Back → stays on `/login`.
+  8. Log in with a wrong password → red toast "Invalid email or password". Signing up again with the same email → "Email is already registered" under the email field.
+  9. Sign up as a **Freelancer** (private window): freelancer sidebar and checklist.
+  10. Open `/dashboard` while logged out → `/login`, then back to `/dashboard` after login. `/nope` → 404 page.
+  11. Expiry: `JWT_EXPIRES_IN=1m`, restart the backend, log in, wait 2 minutes, press F5 → `/login`.
 
 ### Slice 3: Profiles + post and browse jobs
 
@@ -59,7 +75,7 @@ Rules for every slice:
   - Edit a profile, refresh, and the data is still there. The wrong role gets 403.
   - Post a job, then see it as a freelancer. Search by keyword or category.
   - Close the job and it disappears from the list.
-  - A past deadline or a negative budget is rejected. An unverified employer is blocked.
+  - A past deadline or a negative budget is rejected. A freelancer calling the post-job API gets 403 (first real use of `requireRole`).
 
 ### Slice 4: Stripe Connect onboarding + webhook base + bidding
 
@@ -121,7 +137,7 @@ Rules for every slice:
 - **Decide first:** Q11, Q12, Q15. Where uploaded files are stored, and the upload library.
 - **Files likely touched:** `prisma/seed.ts`, `admin.*`, `upload.service.ts`, `jobs/*.job.ts`, frontend `pages/admin/*`, `PostJobPage`, `JobDetailPage`.
 - **How I test:**
-  - The admin splits a dispute and Stripe matches. A non-admin gets 403. A suspended user can't log in or refresh.
+  - The admin splits a dispute and Stripe matches. A non-admin gets 403. A suspended user can't log in, and their existing token stops working at once (`requireAuth` checks the DB).
   - Upload a PDF and download it. An `.exe` or an oversized file is rejected.
   - With short dev timers, an unfunded contract expires and the job reopens.
 
@@ -142,6 +158,13 @@ Rules for every slice:
 - The backend uses TypeScript 5.9 because `ts-jest` doesn't support TypeScript 7 yet. The frontend uses TypeScript 7 from the Vite template.
 - The frontend linter is **oxlint** (the Vite template default), not ESLint.
 - Open spec questions that block slices: Q6 (Slice 5), Q4 and Q14 (Slice 8), Q11, Q12 and Q15 (Slice 9), Q7 (chat files, after the MVP).
+- Auth has **no refresh token** (decision D-003). A login lasts `JWT_EXPIRES_IN` (1 day); then the user logs in again. Logout only clears the browser. Revisit before real users.
+- The token lives in localStorage, so an XSS bug could steal it. Never render untrusted HTML (`dangerouslySetInnerHTML`).
+- Backend tests mock Prisma (D-009), so they don't catch real SQL or constraint bugs.
+- The frontend JS bundle is about 734 kB (Vite warns above 500 kB). Later: lazy-load routes so the landing page loads less code.
+- The fees section on the landing page shows **example** rates (5% / 10%) because Q6 is still open. Update it when Q6 is decided.
+- The oxlint "fast refresh" warnings on shadcn files and `router.tsx` are dev-only hints. Safe to ignore.
+- Prisma shows an "update available → 8.x" banner. Ignore it: we stay on Prisma 6 (D-001).
 
 ## How to run and test
 

@@ -1,6 +1,7 @@
 // Database schema for FreelanceHub.
-// Tables (models) are added slice by slice. Slice 1 only sets up the connection.
+// Tables (models) are added slice by slice.
 // Docs: https://www.prisma.io/docs/orm/prisma-schema
+// Naming: camelCase in code, snake_case in the database (@map / @@map).
 
 generator client {
   provider = "prisma-client-js"
@@ -9,4 +10,28 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  FREELANCER
+  EMPLOYER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  fullName     String     @map("full_name")
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  @@map("users")
 }

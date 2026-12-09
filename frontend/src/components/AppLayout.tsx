@@ -1,0 +1,188 @@
+import {
+  BriefcaseIcon,
+  FileTextIcon,
+  GavelIcon,
+  LayoutDashboardIcon,
+  LogOutIcon,
+  MenuIcon,
+  MessageSquareIcon,
+  PlusIcon,
+  SearchIcon,
+  SendIcon,
+  UserIcon,
+  UsersIcon,
+  WalletIcon,
+  type LucideIcon,
+} from 'lucide-react';
+import { NavLink, Outlet } from 'react-router';
+import { toast } from 'sonner';
+import { useAppDispatch } from '@/app/store';
+import { getInitials, Logo, ThemeToggle } from '@/components/shared';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { useGetMeQuery, type User, type UserRole } from '@/features/auth/authApi';
+import { loggedOut } from '@/features/auth/authSlice';
+import { cn } from '@/lib/utils';
+
+interface NavItem {
+  label: string;
+  icon: LucideIcon;
+  to?: string; // no `to` = page arrives in a later slice
+}
+
+const NAV_ITEMS: Record<UserRole, NavItem[]> = {
+  FREELANCER: [
+    { label: 'Dashboard', icon: LayoutDashboardIcon, to: '/dashboard' },
+    { label: 'Find work', icon: SearchIcon },
+    { label: 'My bids', icon: SendIcon },
+    { label: 'Contracts', icon: FileTextIcon },
+    { label: 'Messages', icon: MessageSquareIcon },
+    { label: 'Payouts', icon: WalletIcon },
+    { label: 'Profile', icon: UserIcon },
+  ],
+  EMPLOYER: [
+    { label: 'Dashboard', icon: LayoutDashboardIcon, to: '/dashboard' },
+    { label: 'My jobs', icon: BriefcaseIcon },
+    { label: 'Contracts', icon: FileTextIcon },
+    { label: 'Messages', icon: MessageSquareIcon },
+    { label: 'Profile', icon: UserIcon },
+  ],
+  ADMIN: [
+    { label: 'Overview', icon: LayoutDashboardIcon, to: '/dashboard' },
+    { label: 'Disputes', icon: GavelIcon },
+    { label: 'Users', icon: UsersIcon },
+    { label: 'Contracts', icon: FileTextIcon },
+  ],
+};
+
+const ROLE_LABEL: Record<UserRole, string> = {
+  FREELANCER: 'Freelancer',
+  EMPLOYER: 'Employer',
+  ADMIN: 'Admin',
+};
+
+function SidebarNav({ user }: { user: User }) {
+  return (
+    <nav className="flex flex-1 flex-col gap-1 p-3">
+      {user.role === 'EMPLOYER' && (
+        <Button className="mb-3 w-full justify-start" disabled title="Arrives in Slice 3">
+          <PlusIcon /> Post a job
+        </Button>
+      )}
+      {NAV_ITEMS[user.role].map(({ label, icon: Icon, to }) =>
+        to ? (
+          <NavLink
+            key={label}
+            to={to}
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                isActive
+                  ? 'bg-primary/10 text-primary'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              )
+            }
+          >
+            <Icon className="size-4" /> {label}
+          </NavLink>
+        ) : (
+          <span
+            key={label}
+            className="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground/60"
+          >
+            <Icon className="size-4" /> {label}
+            <Badge variant="outline" className="ml-auto text-[10px] font-normal">
+              Soon
+            </Badge>
+          </span>
+        ),
+      )}
+    </nav>
+  );
+}
+
+/** Frame for every logged-in page: sidebar (sheet on mobile), top bar and user menu. */
+export default function AppLayout() {
+  const dispatch = useAppDispatch();
+  const { data: user } = useGetMeQuery();
+  if (!user) return null; // ProtectedRoute only renders this once the user is loaded
+
+  const logOut = () => {
+    dispatch(loggedOut());
+    toast.success('You have been logged out');
+  };
+
+  return (
+    <div className="min-h-svh bg-muted/30 lg:grid lg:grid-cols-[16rem_1fr]">
+      <aside className="sticky top-0 hidden h-svh flex-col border-r bg-sidebar lg:flex">
+        <div className="flex h-16 items-center border-b px-5">
+          <Logo />
+        </div>
+        <SidebarNav user={user} />
+      </aside>
+
+      <div className="flex min-w-0 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur md:px-6">
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu">
+                <MenuIcon />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="w-64 bg-sidebar p-0">
+              <SheetTitle className="flex h-16 items-center border-b px-5">
+                <Logo />
+              </SheetTitle>
+              <SidebarNav user={user} />
+            </SheetContent>
+          </Sheet>
+
+          <div className="ml-auto flex items-center gap-2">
+            <ThemeToggle />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" className="h-10 gap-2 px-2">
+                  <Avatar className="size-8">
+                    <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+                      {getInitials(user.fullName)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="hidden text-left text-sm leading-tight sm:block">
+                    <span className="block font-medium">{user.fullName}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {ROLE_LABEL[user.role]}
+                    </span>
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="font-normal">
+                  <p className="font-medium">{user.fullName}</p>
+                  <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={logOut}>
+                  <LogOutIcon /> Log out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

@@ -10,8 +10,12 @@ Freelancehub is a platform that connect emplyer and freelancer for project work 
 - ORM: Prisma 6
 - Database: PostgreSQL 18 (installed locally, managed with pgAdmin)
 - Payments: Stripe Connect, US test mode (see docs/decisions.md D-004)
+- Auth: single JWT access token in localStorage (jsonwebtoken + bcryptjs), no refresh token yet
+- Validation: zod (backend)
+- Frontend: Redux Toolkit + RTK Query (through one axios instance), react-router, react-hook-form, sonner toasts
+- UI: shadcn/ui (Radix, "Nova" preset, Geist font, lucide icons), emerald accent, light + dark mode (next-themes)
 - Realtime: Socket.IO (from Slice 6)
-- Tests: Jest + Supertest (backend), Playwright (end-to-end, Slice 10)
+- Tests: Jest + Supertest with Prisma mocked (backend), Playwright (end-to-end, Slice 10)
 - Formatting: Prettier
 
 ## Commands
@@ -24,20 +28,37 @@ Run backend and frontend in two separate terminals.
 - Type-check / build: `npm run build` in each folder
 - Format: `npm run format` in each folder
 - Prisma: `npx prisma migrate dev` (apply schema changes), `npx prisma studio` (browse data)
+- Test users: `npm run db:seed` (backend). Password `Password123!` for `employer@`, `freelancer@`, `admin@freelancehub.test`
 
 ## Folder structure
 
-- `backend/src/server.ts`: starts the HTTP server. `app.ts` builds the Express app (tests import it).
-- `backend/src/routes` -> `controllers` -> `services`: routes map URLs, controllers read the request and send the response, services hold all logic and DB access.
-- `backend/src/config`, `lib`, `middlewares`, `utils`, `types`, `validators`, `sockets`, `jobs`: setup, shared clients, Express middlewares, helpers, types, request validation, Socket.IO, scheduled checks.
-- `backend/prisma/schema.prisma`: DB tables. `backend/tests/`: Jest tests.
-- `frontend/src/api`: one file per backend area (`health.api.ts`), all using `http-client.ts`.
-- `frontend/src/pages`, `components`, `hooks`, `context`, `routes`, `types`, `utils`, `styles`.
+Backend (`backend/src`):
+
+- `server.ts` starts the server; `app.ts` builds the Express app (tests import it).
+- `routes/index.ts` mounts all routers (+ the tiny `/health` handler). Per feature: `routes/<feature>.routes.ts` -> `controllers/<feature>.controller.ts` -> `services/<feature>.service.ts`, plus `validators/<feature>.validator.ts` (zod).
+- `middlewares/`: `auth.middleware.ts` (requireAuth, requireRole), `validate.middleware.ts`, `error.middleware.ts`.
+- `config/env.ts`, `lib/prisma.ts` (hides `passwordHash` from every query by default via Prisma `omit`), `utils/ApiError.ts`, `types/express.d.ts`.
+- `prisma/schema.prisma`: DB tables. `tests/<feature>.test.ts`: Jest tests (Prisma mocked).
+
+Frontend (`frontend/src`), organised by feature:
+
+- `app/`: `store.ts` (store + typed hooks), `api.ts` (RTK Query base API using axios), `router.tsx` (routes + route guards).
+- `lib/`: `axios.ts` (the one axios instance, token helpers, `toApiError`), `utils.ts` (`cn`).
+- `features/<feature>/`: everything for one feature: `<feature>Api.ts` (endpoints + types), `<feature>Slice.ts` if needed, and its pages (`LoginPage.tsx`, ...).
+- `components/`: app-wide pieces (`AppLayout.tsx`, `shared.tsx`). `components/ui/`: shadcn components (generated: add with `npx shadcn@latest add <name>`).
+- `styles/index.css`: Tailwind + theme colours (light `:root`, dark `.dark`).
+
+Keep it simple:
+
+- One file per feature per layer. Don't create a file for a single small function or a tiny component: keep it in the file that uses it, and extract only when reused in several places.
+- Small sections of a big page are local functions in the same file (see `LandingPage.tsx`).
+- Show feedback with `toast` (sonner). Field errors go under the input.
 
 Naming:
-- Backend files: `kebab-case.<layer>.ts` (e.g. `auth.controller.ts`, `auth.service.ts`, `auth.routes.ts`).
-- React components and pages: `PascalCase.tsx`. Hooks: `useSomething.ts`.
-- Functions are verbs that say what they do: `getHealthStatus`, `checkDatabaseConnection`, `releaseEscrowPayment`.
+
+- Backend: `<feature>.<layer>.ts` (`auth.routes.ts`, `auth.service.ts`). Classes `PascalCase.ts` (`ApiError.ts`).
+- Frontend: components and pages `PascalCase.tsx`; other files `camelCase.ts` (`authApi.ts`, `authSlice.ts`).
+- Functions are verbs that say what they do: `registerUser`, `releaseEscrowPayment`.
 - Controllers never contain business logic. Services never touch `req`/`res`.
 
 ## Working rules

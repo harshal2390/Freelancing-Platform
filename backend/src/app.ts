@@ -1,7 +1,6 @@
 import express, { type Express } from 'express';
-import { handleError } from './middlewares/error-handler.middleware';
-import { handleNotFound } from './middlewares/not-found.middleware';
-import { apiRouter } from './routes/index.routes';
+import { errorHandler, notFoundHandler } from './middlewares/error.middleware';
+import apiRoutes from './routes';
 
 /** Builds the Express app without starting it, so tests can use it directly. */
 export function createApp(): Express {
@@ -10,10 +9,10 @@ export function createApp(): Express {
   app.disable('x-powered-by');
   app.use(express.json());
 
-  app.use('/api', apiRouter);
+  app.use('/api', apiRoutes);
 
-  app.use(handleNotFound);
-  app.use(handleError);
+  app.use(notFoundHandler);
+  app.use(errorHandler);
 
   return app;
 }

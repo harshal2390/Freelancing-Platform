@@ -18,5 +18,5 @@
     "outDir": "dist",
     "noEmit": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "prisma"]
 }

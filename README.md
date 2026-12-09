@@ -8,7 +8,7 @@ A freelancing platform where employers post IT projects, freelancers bid, and th
 
 ## Tech stack
 
-React + Vite + Tailwind CSS · Node.js + Express · TypeScript · Prisma 6 · PostgreSQL · Stripe Connect (test mode) · Socket.IO · Jest + Playwright
+React + Vite + Tailwind CSS + shadcn/ui · Redux Toolkit (RTK Query + axios) · Node.js + Express · TypeScript · Prisma 6 · PostgreSQL · Stripe Connect (test mode) · Socket.IO · Jest + Playwright
 
 ## Project structure
 
@@ -34,7 +34,9 @@ In pgAdmin, create an empty database named `freelancehub`.
 ```bash
 cd backend
 npm install                # also generates the Prisma client
-cp .env.example .env       # then put your Postgres password in DATABASE_URL
+cp .env.example .env       # then set DATABASE_URL (your Postgres password) and JWT_SECRET
+npx prisma migrate dev     # create the tables
+npm run db:seed            # add test users (see below)
 npm run dev                # http://localhost:4000
 ```
 
@@ -46,7 +48,17 @@ npm install
 npm run dev                # http://localhost:5173
 ```
 
-Open http://localhost:5173. The status page should show **API: ok** and **Database: ok**.
+Open http://localhost:5173 to see the landing page. Create an account to reach the dashboard.
+
+### Test users
+
+`npm run db:seed` creates these accounts (password for all: `Password123!`):
+
+| Role       | Email                          |
+| ---------- | ------------------------------ |
+| Employer   | `employer@freelancehub.test`   |
+| Freelancer | `freelancer@freelancehub.test` |
+| Admin      | `admin@freelancehub.test`      |
 
 ## Scripts
 
@@ -64,6 +76,9 @@ Open http://localhost:5173. The status page should show **API: ok** and **Databa
 
 ## API
 
-| Method | Path          | Response                                                              |
-| ------ | ------------- | --------------------------------------------------------------------- |
-| GET    | `/api/health` | `200 {"status":"ok","database":"ok"}` or `503 {..."database":"down"}` |
+| Method | Path               | Response                                                              |
+| ------ | ------------------ | --------------------------------------------------------------------- |
+| GET    | `/api/health`      | `200 {"status":"ok","database":"ok"}` or `503 {..."database":"down"}` |
+| POST   | `/api/auth/signup` | `{fullName, email, password, role}` → `201 {accessToken, user}`       |
+| POST   | `/api/auth/login`  | `{email, password}` → `200 {accessToken, user}`                       |
+| GET    | `/api/auth/me`     | Header `Authorization: Bearer <token>` → `200 {user}`                 |
