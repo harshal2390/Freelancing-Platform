@@ -1,6 +1,6 @@
 # Decisions
 
-## D-001: App stack — React + Node/Express (TypeScript) (2026-12-09)
+## D-001: App stack — React + Node/Express (TypeScript) + Prisma 6 (2026-12-09)
 
 - Problem: Pick a stack that handles money safely, supports real-time chat, and shows real backend skills in interviews.
 - Options: A) MERN (Mongo) / B) React + Express (TypeScript) + PostgreSQL + Socket.IO / C) Next.js + Supabase
@@ -8,7 +8,8 @@
 - Why: Postgres transactions fit escrow. Building the backend yourself gives real things to talk about in interviews (state machine, webhooks, idempotency).
 - Tradeoff I accept: More to learn and build than Supabase (SQL, TypeScript, migrations).
 - Revisit if: Progress is far too slow, in which case reconsider Option C.
-- Still open: which ORM (Prisma or Drizzle). Decide before slice S0.
+- ORM: **Prisma 6** (stable; chosen over Prisma 7 on 2026-12-09).
+- Database runs as a **local PostgreSQL install** (no Docker). Backend and frontend run in two terminals (no `concurrently`).
 
 ## D-002: Database — PostgreSQL (2026-12-09)
 
@@ -51,3 +52,11 @@
 ## D-006: Ratings & reviews removed from MVP (2026-12-09)
 
 - Chosen: Removed. Dispute and cancellation follow the Upwork/Fiverr style (see spec E4, E5).
+
+## D-007: Build plan, folder structure and naming (2026-12-09)
+
+- Problem: 19 small slices was too many to track.
+- Chosen: The MVP is built in **10 slices** (see handover.md). Standard folder layout and naming rules are written in CLAUDE.md ("Folder structure"). Prettier is used for formatting.
+- Why: Fewer, bigger steps that are still each testable end to end. One naming style makes the code easy to read in interviews.
+- Tradeoff I accept: Each slice is larger and takes longer to review.
+- Revisit if: A slice gets too big to test in one sitting. Then split it.

@@ -1,0 +1,12 @@
+// Database schema for FreelanceHub.
+// Tables (models) are added slice by slice. Slice 1 only sets up the connection.
+// Docs: https://www.prisma.io/docs/orm/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}

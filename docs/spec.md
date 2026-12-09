@@ -1,7 +1,7 @@
 # FreelanceHub — Product Spec (MVP)
 
 > Status: Draft v1 · 2026-12-09
-> Tech stack: **not decided** (intentionally out of this document)
+> Tech stack: see [decisions.md](decisions.md) (D-001 to D-005)
 > Purpose: a working, portfolio-grade prototype that shows real-world engineering (escrow payments, real-time chat, roles) for junior software developer interviews.
 
 ---
@@ -223,4 +223,3 @@ A **mix** of the following:
 | Q16 | Confirm the critical invariants in §8                                                            | Yes                                            |
 | Q17 | Job budget: fixed amount only, or a range? Is the bid price allowed to differ from the budget?   | Fixed budget; the bid can differ               |
 | Q18 | Can the employer reject all bids or close a job? Can they hire more than one freelancer per job? | Close yes; one hire per job                    |
-| Q19 | Tech stack, database, auth, payment setup                                                        | See the options discussion (pending decision)  |

@@ -2,147 +2,153 @@
 
 ## Where we are
 
-Planning is finished. The spec ([spec.md](spec.md)) and the stack decisions ([decisions.md](decisions.md), D-001 to D-006) are written. No code exists yet. The next step is slice **S0**.
+Slice 1 (project setup + walking skeleton) is **done, tested by Harshal and committed** on `feature`. Next is Slice 2 (auth): planning first, no code until Harshal says "go".
 
 ## Done
 
-- Product spec interview → `docs/spec.md`
-- Stack, DB, auth, payments and timer decisions → `docs/decisions.md`
-- MVP broken into vertical slices (below)
+- Product spec → `docs/spec.md`. Decisions D-001 to D-007 → `docs/decisions.md`.
+- **Slice 1 (done, tested by Harshal, 2026-12-09):**
+  - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
+  - Frontend: Vite + React 19 + Tailwind 4 status page, `/api` proxy to the backend.
+  - Root: `.gitignore`, Prettier config. README "Getting started". CLAUDE.md stack, commands and folder structure.
+  - Checked by Claude: backend typecheck, build and tests pass. Frontend build, lint and format pass. Live calls return 503 "database: down" (placeholder password), a JSON 404, a JSON 400 for bad JSON, and a 502 through the proxy when the backend is off → page shows "unreachable".
 
 ## In progress (exact next step)
 
-- Decide the ORM (Prisma or Drizzle), then plan slice S0.
+- Plan Slice 2 (auth) and get Harshal's library choices.
 
 ## Next up
 
 Rules for every slice:
-- Each slice runs end to end (UI → API → DB) and can be tested by Harshal in the browser.
-- Slices are done **in order**: each one depends on the ones before it.
-- Any new library gets asked about first (see CLAUDE.md).
-- Backend layering is `route → controller → service` (no repository layer).
-- File paths below are *likely* paths and get confirmed in each slice's plan.
+
+- Each slice runs end to end (UI → API → DB) and is testable in the browser.
+- Do the slices in order. Ask before adding any new library.
+- Backend layering is `route → controller → service`. Follow the naming rules in CLAUDE.md.
 
 ---
 
-### S0: Walking skeleton
-- **Goal:** the React app, the Express API and Postgres all run and talk to each other. The page shows "API: ok, DB: ok".
-- **Decide first:** ORM (Prisma or Drizzle) and the frontend tooling (Vite).
-- **Files likely touched:** `frontend/` (Vite + React + Tailwind setup, `src/App.tsx`), `backend/` (`src/app.ts`, `src/server.ts`, `src/routes/health.routes.ts`, `src/controllers/health.controller.ts`, DB client file, `.env.example`), first DB migration, `CLAUDE.md` (Commands section), `README.md` (how to run).
-- **How I test:** start the DB, backend and frontend, then open the page and see both "ok". Stop Postgres, refresh, and see "DB: down". Run `GET /health` from a browser or curl.
+### Slice 1: Project setup + walking skeleton ✅ done
 
-### S1: Sign up, log in, log out (JWT + refresh token)
-- **Goal:** a user signs up as Freelancer or Employer, logs in, stays logged in after a page refresh, and logs out.
-- **Files likely touched:** DB schema (`User`, `RefreshToken`), `backend/src/routes|controllers|services/auth.*`, `backend/src/middleware/requireAuth.ts`, `frontend/src/pages/Signup.tsx`, `Login.tsx`, `frontend/src/lib/api.ts` (attaches the token and refreshes it automatically), `frontend/src/context/AuthContext.tsx`.
-- **How I test:** sign up as each role and see the role shown on a "Me" page. Refresh the page and stay logged in. In dev, set the access token to expire after 1 minute: wait, click something, and it still works (the token refreshed silently). Log out, press Back, and get sent to login. A wrong password shows an error. Signing up twice with the same email shows a clear error.
+- **How I test:**
+  1. Start the backend with `cd backend && npm run dev`. You should see "Server listening on http://localhost:4000".
+  2. Open http://localhost:4000/api/health and see `{"status":"ok","database":"ok"}`.
+  3. Start the frontend with `cd frontend && npm run dev`, open http://localhost:5173, and see two green badges.
+  4. Stop the PostgreSQL service (Windows Services → `postgresql-x64-18` → Stop), then click "Check again": **Database: down** is red, API is still green. Start the service again and it goes back to green.
+  5. Stop the backend (Ctrl+C) → "Check again" → **API: unreachable**.
+  6. Open http://localhost:4000/api/nothing and get a JSON 404.
+  7. Run `npm test` (backend, 3 pass) and `npm run build` (both folders).
+  8. `git status` must **not** list `backend/.env`.
 
-### S2: Email verification
-- **Goal:** new users get a verification email. Unverified users can log in but cannot post, bid or pay.
-- **Decide first:** dev email inbox (Mailtrap / Ethereal / Resend test).
-- **Files likely touched:** DB schema (`User.email_verified`, verification token), `services/email.service.ts`, `services/auth.service.ts`, `middleware/requireVerified.ts`, `frontend/src/pages/VerifyEmail.tsx`, a "verify your email" banner.
-- **How I test:** sign up, open the dev inbox, click the link, and the banner disappears. Click the link again and see "already verified". Edit the token in the URL and see "invalid link". Use "Resend email" and get a new email.
+### Slice 2: Auth (signup, login, JWT + refresh token, email verification, roles)
 
-### S3: Roles and profiles
-- **Goal:** a freelancer edits and views their profile (bio, skills, rate, portfolio links, location). An employer edits and views theirs. Anyone logged in can view a profile page.
-- **Files likely touched:** DB schema (`FreelancerProfile`, `EmployerProfile`), `middleware/requireRole.ts`, `routes|controllers|services/profile.*`, `frontend/src/pages/ProfileEdit.tsx`, `ProfileView.tsx`.
-- **How I test:** edit and save, refresh, and the data is still there. As an employer, call the freelancer-profile edit API and get **403**. Leave required fields empty and see validation errors.
+- **Goal:** sign up as Freelancer or Employer, verify your email, log in, stay logged in after a refresh, log out. Unverified users can't post, bid or pay.
+- **Decide first:** password hashing library (bcrypt or argon2), JWT library, dev email inbox (Mailtrap / Ethereal), request validation library (zod?), where the access and refresh tokens live.
+- **Files likely touched:** `prisma/schema.prisma` (`User`, `RefreshToken`, `EmailVerificationToken`), `routes|controllers|services/auth.*`, `services/email.service.ts`, `services/token.service.ts`, `middlewares/require-auth.middleware.ts`, `require-verified.middleware.ts`, `require-role.middleware.ts`, `validators/auth.validator.ts`, frontend `pages/SignupPage.tsx`, `LoginPage.tsx`, `VerifyEmailPage.tsx`, `context/AuthContext.tsx`, `api/auth.api.ts`, `http-client.ts` (automatic token refresh), React Router.
+- **How I test:**
+  - Sign up as each role, then refresh and stay logged in.
+  - Set the access token to expire after 1 minute in dev, wait, then click something: it still works.
+  - Log out, press Back, and get sent to login.
+  - A duplicate email or wrong password shows a clear error.
+  - The verification link works once. An edited token is rejected. "Resend" works.
 
-### S4: Post and browse jobs
-- **Goal:** an employer posts a job (title, description, budget, deadline, category, with no attachments yet) and can close it. A freelancer browses and searches open jobs and opens one.
-- **Files likely touched:** DB schema (`Job`), `routes|controllers|services/job.*`, `frontend/src/pages/PostJob.tsx`, `JobList.tsx`, `JobDetail.tsx`, `MyJobs.tsx`.
-- **How I test:** post a job as an employer, then see it in the list as a freelancer. Search by keyword or category. Close the job and it disappears from the list. A freelancer can't post (403). An unverified employer can't post. A deadline in the past or a negative budget is rejected.
+### Slice 3: Profiles + post and browse jobs
 
-### S5: Freelancer connects Stripe (Express onboarding) + webhook base
-- **Goal:** a freelancer clicks "Connect Stripe", finishes Stripe-hosted onboarding (test mode), and comes back with a "Payouts ready ✅" badge. This also builds the **webhook endpoint with once-only processing**, which every later payment slice reuses.
-- **Decide first:** the Stripe library, and installing the Stripe CLI for local webhooks.
-- **Files likely touched:** DB schema (`FreelancerProfile.stripe_account_id`, `payout_ready`, `ProcessedStripeEvent`), `services/stripe.service.ts`, `routes|controllers/stripeConnect.*`, `routes|controllers/stripeWebhook.*` (raw body, signature check), `frontend/src/pages/PayoutSettings.tsx`.
-- **How I test:** with `stripe listen` forwarding to localhost, run onboarding with Stripe's test data and see the badge turn green. In the Stripe dashboard, see the connected account. Re-send the same event with the Stripe CLI and confirm the DB shows it was processed once only. Send a request with a fake signature and get 400.
+- **Goal:** freelancer and employer profiles (edit and view). An employer posts and closes jobs. A freelancer browses and searches open jobs.
+- **Files likely touched:** schema (`FreelancerProfile`, `EmployerProfile`, `Job`), `profile.*` and `job.*` routes, controllers and services, frontend `ProfileEditPage`, `ProfileViewPage`, `PostJobPage`, `JobListPage`, `JobDetailPage`, `MyJobsPage`.
+- **How I test:**
+  - Edit a profile, refresh, and the data is still there. The wrong role gets 403.
+  - Post a job, then see it as a freelancer. Search by keyword or category.
+  - Close the job and it disappears from the list.
+  - A past deadline or a negative budget is rejected. An unverified employer is blocked.
 
-### S6: Bidding
-- **Goal:** a freelancer bids on an open job (price, delivery days, cover message), and can edit or withdraw the bid while the job is open. The employer sees all bids on their job.
-- **Files likely touched:** DB schema (`Bid`, unique on job + freelancer), `routes|controllers|services/bid.*`, `frontend/src/components/BidForm.tsx`, `frontend/src/pages/JobBids.tsx`.
-- **How I test:** bid, and see it in the employer's view. Bid twice on the same job and get an error. A freelancer **without** Stripe connected or without a verified email is blocked with a clear message. Bidding on a closed job is blocked. Withdraw, and the employer no longer sees the bid as active. Freelancer B cannot see Freelancer A's bid.
+### Slice 4: Stripe Connect onboarding + webhook base + bidding
 
-### S7: Accept bid → contract created
-- **Goal:** the employer accepts one bid. A contract is created as `Awaiting funding`, the other bids become "not selected", and the job becomes "In progress". Both sides see the contract page with its **fee breakdown**.
-- **Decide first:** Q6, the commission percentages. Until then, use a config value.
-- **Files likely touched:** DB schema (`Contract`), `services/contract.service.ts` (one DB transaction), `services/fees.ts` (commission maths, money in cents), `routes|controllers/contract.*`, `frontend/src/pages/ContractDetail.tsx`, `MyContracts.tsx`.
-- **How I test:** accept a bid and see the contract on both accounts. Other bidders see "not selected". Try to accept a second bid on the same job and get blocked. Check the fee numbers by hand. Unit tests for the fee maths, including rounding.
+- **Goal:** a freelancer connects Stripe (Express, US test account) and gets a "Payouts ready" badge. The webhook endpoint processes each event once only. Freelancers bid (only if payouts are ready), and can edit or withdraw a bid. The employer sees all bids.
+- **Decide first:** Stripe library, and installing the Stripe CLI.
+- **Files likely touched:** schema (`stripeAccountId`, `payoutsReady`, `ProcessedStripeEvent`, `Bid`), `services/stripe.service.ts`, `stripe-connect.*`, `stripe-webhook.*` (raw body + signature check), `bid.*`, frontend `PayoutSettingsPage`, `BidForm`, `JobBidsPage`.
+- **How I test:**
+  - Finish onboarding with Stripe test data and the badge turns green.
+  - Re-send an event with the Stripe CLI and it is processed once only. A fake signature gets 400.
+  - A second bid on the same job is blocked. Bidding without Stripe or on a closed job is blocked.
+  - Freelancer B can't see Freelancer A's bid.
 
-### S8: Employer funds the contract (escrow in)
-- **Goal:** the employer pays `price + employer fee` with Stripe. Money lands in the **platform** balance. The webhook marks the contract **Active** and records a `Payment` (charge).
-- **Decide first:** Stripe Checkout (hosted page, simpler) or Payment Element (embedded).
-- **Files likely touched:** DB schema (`Payment`), `services/payment.service.ts`, `stripeWebhook` handler (payment succeeded or failed), `frontend` "Pay now" button and result page on `ContractDetail.tsx`.
-- **How I test:** pay with `4242 4242 4242 4242` and the contract shows Active. Pay with the decline test card and it stays `Awaiting funding` so you can retry. Pay with the 3-D Secure test card and complete the challenge. Re-send the webhook and see no double record. The Stripe dashboard shows the charge on the platform account, **not** on the freelancer's.
+### Slice 5: Accept bid → contract → fund escrow
 
-### S9: Real-time chat inside a contract
-- **Goal:** the employer and freelancer of a contract chat live. Messages are saved forever and history loads on open. Nobody else can join.
-- **Decide first:** add the Socket.IO library (server and client).
-- **Files likely touched:** DB schema (`Message`), `backend/src/socket/index.ts` (authenticate with the access token at connect, one room per contract), `services/message.service.ts`, `routes|controllers/message.*` (history), `frontend/src/components/ChatPanel.tsx`, `frontend/src/lib/socket.ts`.
-- **How I test:** open two browsers (one normal, one private window) as employer and freelancer, and messages appear instantly both ways. Refresh and the history is still there. Log in as a third user and try to join the contract's room or fetch its history: blocked. Stop the backend and restart it, and the chat reconnects.
+- **Goal:** the employer accepts a bid. A contract is created as `Awaiting funding` with a fee breakdown, and the other bids become "not selected". The employer pays `price + employer fee` through Stripe and the money lands in the **platform** balance. The webhook marks the contract **Active**.
+- **Decide first:** Q6 commission % (a config value until then), and Stripe Checkout or the embedded Payment Element.
+- **Files likely touched:** schema (`Contract`, `Payment`), `contract.service.ts` (DB transaction), `utils/fee-calculator.util.ts` (money in cents), `payment.service.ts`, webhook handler, frontend `ContractDetailPage`, `MyContractsPage`.
+- **How I test:**
+  - Accept a bid and see the contract on both accounts. A second accept is blocked.
+  - Pay with card `4242…` and the contract becomes Active. A declined card leaves it Awaiting funding so you can retry. The 3-D Secure card works.
+  - Re-sending the webhook creates no double record. The Stripe dashboard shows the charge on the platform account.
+  - Unit tests for the fee maths.
 
-### S10: Deliver → approve → payout (escrow out)
-- **Goal:** the freelancer marks the work delivered. The employer approves, the platform **transfers `price − freelancer fee`** to the freelancer's connected account, and the contract becomes **Completed**. "Request changes" sends the contract back to Active.
-- **Files likely touched:** `services/contract.service.ts` (state machine: allowed transitions only), `services/payout.service.ts` (DB transaction + Stripe transfer with idempotency key), `Payment` records (transfer, commission), `ContractDetail.tsx` buttons.
-- **How I test:** deliver, approve, and see the transfer to the freelancer's test account in the Stripe dashboard. Contract shows Completed. Double-click Approve or call the API twice and get **one** transfer only. Request changes, re-deliver, approve. The freelancer can't approve, and the employer can't deliver (403). Unit tests: every allowed and blocked state transition. Check the books balance: funded = paid out + refunded + commission.
+### Slice 6: Real-time chat + in-app notifications
 
-### S11: Auto-release (scheduled check)
-- **Goal:** if the employer does nothing for **7 days** after delivery, the payout happens automatically. The delay is configurable so it can be a few minutes in dev.
-- **Files likely touched:** `backend/src/jobs/scheduler.ts` (runs every N minutes), `jobs/autoRelease.job.ts` (reuses `payout.service`), `Contract.auto_release_at`, `.env.example` (delay setting).
-- **How I test:** set the dev delay to 2 minutes, deliver, wait, and the contract is Completed with the transfer in Stripe. Run the check twice back-to-back and get one transfer only. Approve manually before the timer fires, and the timer does nothing later.
+- **Goal:** live chat inside a contract, kept forever, closed to everyone else. A notification bell with unread count, pushed live.
+- **Decide first:** Socket.IO (server and client).
+- **Files likely touched:** schema (`Message`, `Notification`), `sockets/index.ts` (token auth at connect, one room per contract), `message.*`, `notification.service.ts` (called from existing services), frontend `ChatPanel`, `NotificationBell`, `lib/socket.ts`.
+- **How I test:**
+  - In two browsers, messages appear instantly and history survives a refresh.
+  - A third user can't join the room or read the history.
+  - The bell count goes up on a new bid or message without a refresh. Mark as read and it goes down.
 
-### S12: In-app notifications
-- **Goal:** a bell with an unread count and a list. Notifications are created for: new bid, bid accepted, contract funded, new message, delivered, changes requested, payment released (later also refund, cancellation, dispute).
-- **Files likely touched:** DB schema (`Notification`), `services/notification.service.ts` (called from existing services), live push over the existing socket, `frontend/src/components/NotificationBell.tsx`.
-- **How I test:** in two browsers, place a bid and see the employer's bell count go up without a refresh. Click a notification and go to the right page. Mark as read and the count drops. Users only see their own notifications.
+### Slice 7: Deliver → approve → payout + 7-day auto-release
 
-### S13: Mutual cancellation → full refund
-- **Goal:** either side requests cancellation. If the other accepts, the employer gets a **full refund** and the contract is Cancelled. If they refuse, a dispute starts (the dispute screen comes in S14). Before funding, cancelling is free.
-- **Decide first:** Q14 (is the employer's fee also refunded? Suggested: yes).
-- **Files likely touched:** DB schema (`CancellationRequest`), `services/cancellation.service.ts`, `services/refund.service.ts` (Stripe refund with idempotency key), webhook handling of refund events, `ContractDetail.tsx`.
-- **How I test:** request and accept, and the refund appears in the Stripe dashboard while the contract shows Cancelled. Cancel an unfunded contract with no Stripe call. Try to cancel a Completed contract and get blocked. Accept twice and get one refund only.
+- **Goal:** the freelancer delivers. The employer approves or requests changes. On approval, the platform transfers `price − freelancer fee` and the contract becomes Completed. With no response for 7 days, the payout happens automatically.
+- **Files likely touched:** `contract.service.ts` (state machine), `payout.service.ts` (DB transaction + transfer with idempotency key), `jobs/scheduler.ts`, `jobs/auto-release.job.ts`, `.env.example` (delay setting), `ContractDetailPage`.
+- **How I test:**
+  - Approve and see the transfer on the freelancer's test account. Double approve creates one transfer only.
+  - Request changes, re-deliver, approve.
+  - The wrong role gets 403.
+  - Set the dev delay to 2 minutes: auto-release fires once, and does nothing if you already approved.
+  - Unit tests for every contract state change. The books balance.
 
-### S14: Disputes (parties try to agree)
-- **Goal:** either side opens a dispute on an Active or Delivered contract, which **freezes auto-release**. One side proposes release, refund or split (amounts), and the other accepts. After the agreement window, the dispute goes to admin review.
-- **Decide first:** Q4, the length of the agreement window (suggested 3 days, shorter in dev).
-- **Files likely touched:** DB schema (`Dispute`), `services/dispute.service.ts` (reuses payout and refund services, with split = partial transfer + partial refund), `jobs/disputeEscalation.job.ts`, `frontend/src/pages/DisputeDetail.tsx`.
-- **How I test:** open a dispute on a Delivered contract, then wait past the auto-release time and confirm **no** payout. Propose a 60/40 split, accept, and check both the transfer and the refund in Stripe with the books balanced. Let the window pass and the dispute shows "Admin review". A refused cancellation from S13 now lands here.
+### Slice 8: Mutual cancellation + disputes
 
-### S15: Admin panel
-- **Goal:** an admin (created by a seed script, never via signup) sees users, jobs, contracts and payments, resolves disputes in admin review (release, refund or split), and suspends users.
-- **Decide first:** Q15 (what happens to active contracts when a user is suspended).
-- **Files likely touched:** seed script, `middleware/requireRole.ts` (admin), `routes|controllers|services/admin.*`, `frontend/src/pages/admin/*`.
-- **How I test:** log in as admin and resolve an escalated dispute with a split, then check Stripe. A non-admin calling any admin API gets 403. Suspend a user and they can no longer log in (their refresh token stops working too). Try to sign up with role=admin and get rejected.
+- **Goal:** one side requests cancellation; if the other accepts, the employer gets a full refund, and if they refuse, it becomes a dispute. A dispute freezes auto-release. The two sides propose and accept release, refund or split. After the agreement window, the dispute goes to admin review.
+- **Decide first:** Q4 (agreement window) and Q14 (is the employer fee refunded?).
+- **Files likely touched:** schema (`CancellationRequest`, `Dispute`), `cancellation.service.ts`, `refund.service.ts`, `dispute.service.ts`, `jobs/dispute-escalation.job.ts`, frontend `DisputeDetailPage`, `ContractDetailPage`.
+- **How I test:**
+  - Cancel and accept: the refund appears in Stripe once only. Cancelling an unfunded contract makes no Stripe call.
+  - Open a dispute and confirm there is no auto-release.
+  - A 60/40 split shows both the transfer and the refund in Stripe, and the books balance.
+  - After the window passes, the dispute shows "Admin review".
 
-### S16: Job attachments
-- **Goal:** an employer attaches files to a job, and freelancers can download them.
-- **Decide first:** where files live (local disk in dev, or a cloud store), the upload library, size and type limits.
-- **Files likely touched:** DB schema (job attachments), `services/upload.service.ts`, `routes|controllers/job.*`, `PostJob.tsx`, `JobDetail.tsx`.
-- **How I test:** upload a PDF and an image, then download them as a freelancer. A file that's too large or a `.exe` is rejected. A logged-out user can't download.
+### Slice 9: Admin panel + job attachments + leftover timers
 
-### S17: Leftover time rules
-- **Goal:** apply the remaining timer rules: the missed-deadline refund (Q11) and expiry of unfunded contracts, which reopens the job (Q12).
-- **Decide first:** Q11 and Q12.
-- **Files likely touched:** `jobs/*.job.ts`, `services/contract.service.ts`, `services/refund.service.ts`.
-- **How I test:** using short dev timers, let an unfunded contract expire and the job reopens with bids active again. Let a deadline pass, the employer requests a refund, and it's refunded once only.
+- **Goal:** an admin (created by a seed script) sees users, jobs, contracts and payments, decides escalated disputes, and suspends users. Jobs get file attachments. Missed-deadline refunds (Q11) and expiry of unfunded contracts (Q12).
+- **Decide first:** Q11, Q12, Q15. Where uploaded files are stored, and the upload library.
+- **Files likely touched:** `prisma/seed.ts`, `admin.*`, `upload.service.ts`, `jobs/*.job.ts`, frontend `pages/admin/*`, `PostJobPage`, `JobDetailPage`.
+- **How I test:**
+  - The admin splits a dispute and Stripe matches. A non-admin gets 403. A suspended user can't log in or refresh.
+  - Upload a PDF and download it. An `.exe` or an oversized file is rejected.
+  - With short dev timers, an unfunded contract expires and the job reopens.
 
-### S18: Safety net and demo polish
-- **Goal:** a Playwright test runs the whole happy path end to end. Add an admin "books check" page listing any contract where funded ≠ paid out + refunded + commission. Add login rate limiting and a README demo script.
-- **Files likely touched:** `frontend/e2e/*.spec.ts` (or a root `e2e/`), `services/admin.service.ts`, auth middleware, `README.md`.
-- **How I test:** run the Playwright test and see it pass. Change a payment amount by hand in the DB and the books-check page flags that contract. Try to log in wrong 10 times quickly and get rate-limited.
+### Slice 10: Playwright end-to-end test + books check + polish
+
+- **Goal:** a Playwright test of the full happy path. An admin "books check" page that flags any contract where funded ≠ paid out + refunded + commission. Login rate limiting. A README demo script.
+- **How I test:**
+  - The Playwright test passes.
+  - Change an amount by hand in the DB and the contract gets flagged.
+  - 10 fast wrong logins get rate-limited.
 
 ---
 
 ## Known bugs / things I don't understand yet
 
-- No code yet.
-- Open spec questions that block slices: Q6 (S7), Q4 (S14), Q14 (S13), Q15 (S15), Q11 and Q12 (S17), Q7 (chat files, after the MVP).
+- `npm audit` in the backend shows 4 "high" issues inside **Prisma 6's CLI tooling** (`effect`, `deepmerge-ts`). The fix is Prisma 7, which we chose not to use. They're not in our request code. Re-check when upgrading.
+- `npm audit` also shows "moderate" issues in Jest's dev-only dependencies (`minimatch`). These are dev tools only.
+- The backend uses TypeScript 5.9 because `ts-jest` doesn't support TypeScript 7 yet. The frontend uses TypeScript 7 from the Vite template.
+- The frontend linter is **oxlint** (the Vite template default), not ESLint.
+- Open spec questions that block slices: Q6 (Slice 5), Q4 and Q14 (Slice 8), Q11, Q12 and Q15 (Slice 9), Q7 (chat files, after the MVP).
 
 ## How to run and test
 
-- Not set up yet. Filled in during S0.
+See README "Getting started". Short version: create the DB `freelancehub` in pgAdmin, fill in `backend/.env`, then run `npm run dev` in `backend/` and in `frontend/` (two terminals). Backend tests: `cd backend && npm test`.
 
 ## Branch / last commit
 
-- Branch: `main`. Last commit: `67458f9 Add README for Freelancing Platform`.
-- Not committed yet: `CLAUDE.md`, `docs/`.
+- Branch: `feature`. All slices are committed here (one or more commits per slice, no per-slice branches). `main` is untouched.
+- Last commit: Slice 1, see `git log -1`.
+- Note: `LICENSE` is deleted in the working tree but not committed. Harshal decides whether to restore it (`git restore LICENSE`).

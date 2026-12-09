@@ -4,22 +4,41 @@ Freelancehub is a platform that connect emplyer and freelancer for project work 
 
 ## Stack
 
-- Language/runtime: react frontend , tailwind css , node + express with ORM, stripe, websocket
-- Framework:
-- Database:postgres
-- Test tool: jtest , playwright
+- Language: TypeScript (frontend and backend)
+- Frontend: React + Vite + Tailwind CSS
+- Backend: Node.js + Express (layers: route -> controller -> service, no repository layer)
+- ORM: Prisma 6
+- Database: PostgreSQL 18 (installed locally, managed with pgAdmin)
+- Payments: Stripe Connect, US test mode (see docs/decisions.md D-004)
+- Realtime: Socket.IO (from Slice 6)
+- Tests: Jest + Supertest (backend), Playwright (end-to-end, Slice 10)
+- Formatting: Prettier
 
 ## Commands
 
-- Install:
-- Run dev:
-- Test:
+Run backend and frontend in two separate terminals.
+
+- Install: `cd backend && npm install` and `cd frontend && npm install`
+- Run dev: `cd backend && npm run dev` (API on http://localhost:4000) and `cd frontend && npm run dev` (app on http://localhost:5173)
+- Test: `cd backend && npm test`
+- Type-check / build: `npm run build` in each folder
+- Format: `npm run format` in each folder
+- Prisma: `npx prisma migrate dev` (apply schema changes), `npx prisma studio` (browse data)
 
 ## Folder structure
 
-(short: where things live)  
-frontend will contain the full react in it  
-backend folder will have full backend and structured flow from controller to service layer we are not gonig to use repositry layer
+- `backend/src/server.ts`: starts the HTTP server. `app.ts` builds the Express app (tests import it).
+- `backend/src/routes` -> `controllers` -> `services`: routes map URLs, controllers read the request and send the response, services hold all logic and DB access.
+- `backend/src/config`, `lib`, `middlewares`, `utils`, `types`, `validators`, `sockets`, `jobs`: setup, shared clients, Express middlewares, helpers, types, request validation, Socket.IO, scheduled checks.
+- `backend/prisma/schema.prisma`: DB tables. `backend/tests/`: Jest tests.
+- `frontend/src/api`: one file per backend area (`health.api.ts`), all using `http-client.ts`.
+- `frontend/src/pages`, `components`, `hooks`, `context`, `routes`, `types`, `utils`, `styles`.
+
+Naming:
+- Backend files: `kebab-case.<layer>.ts` (e.g. `auth.controller.ts`, `auth.service.ts`, `auth.routes.ts`).
+- React components and pages: `PascalCase.tsx`. Hooks: `useSomething.ts`.
+- Functions are verbs that say what they do: `getHealthStatus`, `checkDatabaseConnection`, `releaseEscrowPayment`.
+- Controllers never contain business logic. Services never touch `req`/`res`.
 
 ## Working rules
 
