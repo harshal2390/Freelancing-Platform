@@ -6,3 +6,6 @@ process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/not_used_in_te
 process.env.JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long';
 process.env.JWT_EXPIRES_IN = '1h';
 process.env.BCRYPT_SALT_ROUNDS = '4'; // fast hashing in tests
+process.env.CLOUDINARY_CLOUD_NAME = 'test-cloud';
+process.env.CLOUDINARY_API_KEY = 'test-api-key';
+process.env.CLOUDINARY_API_SECRET = 'test-api-secret';

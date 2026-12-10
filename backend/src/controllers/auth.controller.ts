@@ -1,5 +1,11 @@
 import type { Request, Response } from 'express';
-import { getUserById, loginUser, registerUser } from '../services/auth.service';
+import {
+  getUserById,
+  loginUser,
+  registerUser,
+  updateEmployerProfile,
+  updateFreelancerProfile,
+} from '../services/auth.service';
 
 /** POST /api/auth/signup */
 export async function signup(req: Request, res: Response): Promise<void> {
@@ -14,4 +20,14 @@ export async function login(req: Request, res: Response): Promise<void> {
 /** GET /api/auth/me (requireAuth runs first, so req.user is set) */
 export async function getMe(req: Request, res: Response): Promise<void> {
   res.json({ user: await getUserById(req.user!.id) });
+}
+
+/** PUT /api/auth/me/freelancer-profile */
+export async function editFreelancerProfile(req: Request, res: Response): Promise<void> {
+  res.json({ user: await updateFreelancerProfile(req.user!.id, req.body) });
+}
+
+/** PUT /api/auth/me/employer-profile */
+export async function editEmployerProfile(req: Request, res: Response): Promise<void> {
+  res.json({ user: await updateEmployerProfile(req.user!.id, req.body) });
 }

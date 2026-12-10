@@ -28,10 +28,86 @@ model User {
   email        String     @unique
   passwordHash String     @map("password_hash")
   fullName     String     @map("full_name")
+  avatarUrl    String?    @map("avatar_url")
   role         UserRole
   status       UserStatus @default(ACTIVE)
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
+  freelancerProfile FreelancerProfile?
+  employerProfile   EmployerProfile?
+  jobs              Job[]
+
   @@map("users")
+}
+
+// ---------- Slice 3: profiles and jobs (D-013) ----------
+// An empty profile means "not complete yet" (spec 3.2): bio, 1+ skill and location are needed to bid.
+
+enum JobCategory {
+  WEB_DEVELOPMENT
+  MOBILE_DEVELOPMENT
+  DESIGN
+  WRITING
+  DATA_AI
+  DEVOPS
+  OTHER
+}
+
+enum JobStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+/// Created (empty) at signup, one per freelancer. Filled in on the profile page.
+model FreelancerProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @map("user_id") @db.Uuid
+  bio            String   @default("")
+  skills         String[] @default([]) // saved trimmed and lowercase
+  portfolioLinks String[] @default([]) @map("portfolio_links")
+  location       String   @default("")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("freelancer_profiles")
+}
+
+/// Created (empty) at signup, one per employer. Filled in on the profile page.
+model EmployerProfile {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @map("user_id") @db.Uuid
+  companyName String?  @map("company_name")
+  bio         String   @default("")
+  location    String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("employer_profiles")
+}
+
+model Job {
+  id          String      @id @default(uuid()) @db.Uuid
+  employerId  String      @map("employer_id") @db.Uuid
+  title       String
+  description String
+  category    JobCategory
+  skills      String[] // saved trimmed and lowercase, searched with `has`
+  budgetCents Int         @map("budget_cents") // money is always whole cents (USD)
+  imageUrl    String?     @map("image_url") // Cloudinary URL (D-014)
+  status      JobStatus   @default(OPEN)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  employer User @relation(fields: [employerId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([employerId])
+  @@map("jobs")
 }

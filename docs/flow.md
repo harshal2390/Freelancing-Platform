@@ -2,7 +2,7 @@
 
 FreelanceHub is an escrow freelancing platform. Employers post jobs and freelancers bid on them. The employer accepts one bid and pays the full amount up front into escrow (held by Stripe). The freelancer is paid only when the employer approves the work, or 7 days after delivery if the employer doesn't respond.
 
-It is a React single-page app (`frontend/`, port 5173) talking to an Express JSON API (`backend/`, port 4000, under `/api`) backed by PostgreSQL through Prisma. **Built so far:** Slice 1 (setup) and Slice 2 (auth + design). Everything else below is marked _planned_.
+It is a React single-page app (`frontend/`, port 5173) talking to an Express JSON API (`backend/`, port 4000, under `/api`) backed by PostgreSQL through Prisma. **Built so far:** Slice 1 (setup), Slice 2 (auth + design) and Slice 3 (profiles + jobs + Cloudinary images). Everything else below is marked _planned_.
 
 ## Main modules (name, what it does, depends on)
 
@@ -32,7 +32,14 @@ It is a React single-page app (`frontend/`, port 5173) talking to an Express JSO
 | `features/landing/`, `features/dashboard/` | Public landing page; dashboard per role.                                                                                        | shadcn/ui                    |
 | `components/`                              | `AppLayout` (sidebar per role, user menu, logout), `shared.tsx` (Logo, ThemeToggle), `ui/` (shadcn).                            | shadcn/ui, next-themes       |
 
-**Planned modules:** profiles + jobs (Slice 3), Stripe Connect + bids (4), contracts + escrow funding (5), chat + notifications with Socket.IO (6), delivery + payout + auto-release (7), cancel + disputes (8), admin + attachments (9).
+**Built in Slice 3:**
+
+- Backend: profiles live in **auth**: signup creates an empty profile, `/auth/me` returns the user + profile, and `PUT /auth/me/freelancer-profile` / `employer-profile` update it (one Prisma call that also sets `User.avatarUrl`). `job.*`: post / browse / mine / detail / edit / delete (edit and delete = find → check owner and OPEN → update/delete). `upload.*`: Cloudinary signatures. `validate.middleware` also has `validateQuery` (→ `res.locals.query`) and `validateIdParam` (a bad uuid → 404).
+- Frontend: `features/profile/ProfilePage` (view mode + `?edit=true` form; data from `useGetMeQuery`, saved with the `authApi` mutations), `features/jobs/` (`JobListPage` grid + `JobCard` + 400 ms debounced search via `hooks/useDebouncedValue.ts`, `JobDetailPage`, `JobFormPage` for post and edit, `MyJobsPage`), `ImageUpload` + `showFormErrors` in `components/shared.tsx`, `RoleRoute` in `router.tsx`. `AppLayout`: avatar menu (Edit profile, Log out), Log out at the bottom of the sidebar, desktop sidebar open/close (saved in localStorage).
+
+**Image upload flow (D-014):** `ImageUpload` → `POST /api/uploads/avatar-signature` (or `job-image-signature`) → the browser posts the file **straight to Cloudinary** with `fetch` (not axios, so our token isn't sent there) → gets `secure_url` → the form saves only that URL. The backend accepts only `https://res.cloudinary.com/<our cloud>/…` URLs.
+
+**Planned modules:** Stripe Connect + bids (4), contracts + escrow funding (5), chat + notifications with Socket.IO (6), delivery + payout + auto-release (7), cancel + disputes (8), admin panel (9), Playwright + books check (10).
 
 ## Flow of the main feature(s)
 
@@ -59,21 +66,28 @@ Signup is the same through `registerUser`: it hashes the password and creates th
 
 **4. Escrow lifecycle (planned, Slices 4-8)**
 
-1. The employer posts a job. Freelancers (with a Stripe Connect account) bid.
-2. The employer accepts a bid → a contract is created → the employer pays the full amount (Stripe charge to the platform account = money is held).
-3. The freelancer delivers → the employer approves → the platform transfers the money minus the fee to the freelancer's Stripe account.
-4. If the employer does nothing for 7 days after delivery, a scheduled check releases the payment (D-005).
-5. Cancel or dispute instead → an admin decides refund or release (Slice 8).
+1. The employer posts a job. Freelancers with a complete profile and a Stripe account bid.
+2. The employer accepts a bid → a contract is created (`AWAITING_FUNDING`, job `IN_PROGRESS`) → the employer pays the **price** (a Stripe charge to the platform account = the money is held) → the webhook sets `ACTIVE`.
+3. The freelancer delivers (`DELIVERED`) → the employer approves → the platform transfers **price − 10%** to the freelancer's Stripe account → `COMPLETED`.
+4. If the employer does nothing for 7 days after delivery, a scheduled check releases the payment (D-005). The same check retries failed payouts.
+5. Things go wrong:
+   - The freelancer cancels → full refund → `CANCELLED`.
+   - Either side opens a dispute (`DISPUTED`, auto-release stops) → the admin chooses release or refund (Slice 8).
+
+Spec v2 (D-012) has no "request changes", no split payouts and no cancellation requests.
 
 ## Data model (tables and key fields)
 
 **Built:**
 
-- `users`: `id` (uuid), `email` (unique), `password_hash`, `full_name`, `role` (`FREELANCER` | `EMPLOYER` | `ADMIN`, one role per account), `status` (`ACTIVE` | `SUSPENDED`), `created_at`, `updated_at`.
+- `users`: `id` (uuid), `email` (unique), `password_hash`, `full_name`, `avatar_url`, `role` (`FREELANCER` | `EMPLOYER` | `ADMIN`, one role per account), `status` (`ACTIVE` | `SUSPENDED`), `created_at`, `updated_at`.
+- `freelancer_profiles`: `user_id` (unique), `bio`, `skills` (text[], lowercase), `portfolio_links` (text[]), `location`. Created on the first save.
+- `employer_profiles`: `user_id` (unique), `company_name` (nullable), `bio`, `location`.
+- `jobs`: `employer_id`, `title`, `description`, `category` (enum of 7), `skills` (text[]), `budget_cents` (int), `image_url` (nullable), `status` (`OPEN` | `IN_PROGRESS` | `COMPLETED` | `CANCELLED`), indexes on (`status`, `created_at`) and `employer_id`.
 
 Naming: camelCase in code, snake_case in the database (`@map`). Migrations are in `backend/prisma/migrations/`. Test users come from `npm run db:seed`.
 
-**Planned** (each one is designed in its own slice, so the fields aren't decided yet): profiles and jobs (3), bids (4), contracts + payments (5), messages + notifications (6), deliveries (7), disputes (8), attachments (9).
+**Planned** (key fields are in spec §5; exact columns are fixed in each slice): `bids` + `processed_stripe_events` (4), `contracts` + `payments` (5), `messages` + `notifications` (6), delivery fields on `contracts` (7), `disputes` (8). No attachments table in the MVP.
 
 ## External services and how we talk to them
 
@@ -82,4 +96,4 @@ Naming: camelCase in code, snake_case in the database (`@map`). Migrations are i
 - **Socket.IO** (planned, Slice 6): runs inside our own server, for chat and live notifications.
 - **No email service**: no emails at all, and no forgot-password (D-009).
 
-Last checked against code: 2026-12-10 (commit `1b1b250`)
+Last checked against code: 2026-12-10 (Slice 3, not committed yet)

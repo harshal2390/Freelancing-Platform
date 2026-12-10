@@ -10,11 +10,12 @@ import { createAccessToken, verifyAccessToken } from '../src/services/auth.servi
 
 // Fake database: each test decides what Prisma "returns".
 jest.mock('../src/lib/prisma', () => ({
-  prisma: { user: { findUnique: jest.fn(), create: jest.fn() } },
+  prisma: { user: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() } },
 }));
 
 const findUniqueUser = prisma.user.findUnique as jest.Mock;
 const createUser = prisma.user.create as jest.Mock;
+const updateUser = prisma.user.update as jest.Mock;
 const app = createApp();
 
 const PASSWORD = 'correct-horse-123';
@@ -44,6 +45,7 @@ function buildUser(overrides: Partial<User> = {}): User {
     email: 'asha@example.com',
     passwordHash: bcrypt.hashSync(PASSWORD, 4),
     fullName: 'Asha Patel',
+    avatarUrl: null,
     role: 'EMPLOYER',
     status: 'ACTIVE',
     createdAt: new Date('2026-12-09T10:00:00.000Z'),
@@ -75,6 +77,20 @@ describe('POST /api/auth/signup', () => {
     const saved = createUser.mock.calls[0][0].data;
     expect(saved.email).toBe('asha@example.com');
     expect(saved.passwordHash).toMatch(/^\$2[aby]\$/);
+  });
+
+  it('creates an empty profile for the role, in the same call', async () => {
+    await request(app).post('/api/auth/signup').send(validSignup); // role EMPLOYER
+    await request(app)
+      .post('/api/auth/signup')
+      .send({ ...validSignup, email: 'f@example.com', role: 'FREELANCER' });
+
+    expect(createUser.mock.calls[0][0].data.employerProfile).toEqual({ create: {} });
+    expect(createUser.mock.calls[1][0].data.freelancerProfile).toEqual({ create: {} });
+    expect(createUser.mock.calls[0][0].include).toEqual({
+      freelancerProfile: true,
+      employerProfile: true,
+    });
   });
 
   it('returns 409 for an email that is already registered', async () => {
@@ -246,5 +262,112 @@ describe('requireRole', () => {
 
   it('returns 401 when nobody is logged in', () => {
     expect(() => runRequireRole(undefined)).toThrow(expect.objectContaining({ statusCode: 401 }));
+  });
+});
+
+// ---------- Profile editing (PUT /api/auth/me/...-profile) ----------
+
+describe('PUT /api/auth/me/freelancer-profile', () => {
+  const PHOTO = 'https://res.cloudinary.com/test-cloud/image/upload/v1/freelancehub/avatars/a.jpg';
+  const validProfile = {
+    avatarUrl: PHOTO,
+    bio: 'Full-stack developer with 3 years of React and Node experience.',
+    skills: [' React ', 'node', 'REACT'],
+    portfolioLinks: ['https://github.com/asha'],
+    location: 'Austin, TX',
+  };
+  const loginAs = (role: User['role']) => {
+    const user = buildUser({ role });
+    findUniqueUser.mockImplementation(returnsUser(user));
+    return { Authorization: `Bearer ${createAccessToken(user.id)}` };
+  };
+
+  beforeEach(() => {
+    updateUser.mockImplementation(({ data }) =>
+      Promise.resolve({ ...buildUser({ role: 'FREELANCER' }), avatarUrl: data.avatarUrl }),
+    );
+  });
+
+  it('saves the photo on the user and updates the profile, with clean skills', async () => {
+    const response = await request(app)
+      .put('/api/auth/me/freelancer-profile')
+      .set(loginAs('FREELANCER'))
+      .send(validProfile);
+
+    expect(response.status).toBe(200);
+    const { where, data } = updateUser.mock.calls[0][0];
+    expect(where).toEqual({ id: buildUser().id });
+    expect(data.avatarUrl).toBe(PHOTO);
+    expect(data.freelancerProfile.update.skills).toEqual(['react', 'node']);
+    // (Hiding passwordHash is done by the real Prisma client's global omit, D-011: not testable with this mock.)
+  });
+
+  it('is for freelancers only (403 for an employer)', async () => {
+    const response = await request(app)
+      .put('/api/auth/me/freelancer-profile')
+      .set(loginAs('EMPLOYER'))
+      .send(validProfile);
+    expect(response.status).toBe(403);
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
+  it('rejects an image that is not from our Cloudinary account', async () => {
+    const response = await request(app)
+      .put('/api/auth/me/freelancer-profile')
+      .set(loginAs('FREELANCER'))
+      .send({ ...validProfile, avatarUrl: 'https://evil.example.com/cat.jpg' });
+    expect(response.status).toBe(400);
+    expect(response.body.error.details.avatarUrl).toBeDefined();
+  });
+
+  it('rejects links that are not http(s), e.g. javascript:', async () => {
+    const response = await request(app)
+      .put('/api/auth/me/freelancer-profile')
+      .set(loginAs('FREELANCER'))
+      .send({ ...validProfile, portfolioLinks: ['javascript:alert(1)'] });
+    expect(response.status).toBe(400);
+  });
+
+  it('needs bio, skills and location', async () => {
+    const response = await request(app)
+      .put('/api/auth/me/freelancer-profile')
+      .set(loginAs('FREELANCER'))
+      .send({ skills: [] });
+    expect(response.status).toBe(400);
+    expect(Object.keys(response.body.error.details)).toEqual(
+      expect.arrayContaining(['bio', 'skills', 'location']),
+    );
+  });
+});
+
+describe('PUT /api/auth/me/employer-profile', () => {
+  it('saves an employer profile; an empty company name becomes null', async () => {
+    const user = buildUser({ role: 'EMPLOYER' });
+    findUniqueUser.mockImplementation(returnsUser(user));
+    updateUser.mockResolvedValue(user);
+
+    const response = await request(app)
+      .put('/api/auth/me/employer-profile')
+      .set('Authorization', `Bearer ${createAccessToken(user.id)}`)
+      .send({
+        companyName: '  ',
+        bio: 'We build small web apps for local shops.',
+        location: 'Denver',
+      });
+
+    expect(response.status).toBe(200);
+    const { data } = updateUser.mock.calls[0][0];
+    expect(data.employerProfile.update.companyName).toBeNull();
+    expect(data.avatarUrl).toBeNull();
+  });
+
+  it('is for employers only (403 for a freelancer)', async () => {
+    const user = buildUser({ role: 'FREELANCER' });
+    findUniqueUser.mockImplementation(returnsUser(user));
+    const response = await request(app)
+      .put('/api/auth/me/employer-profile')
+      .set('Authorization', `Bearer ${createAccessToken(user.id)}`)
+      .send({});
+    expect(response.status).toBe(403);
   });
 });

@@ -6,9 +6,35 @@ export interface User {
   id: string;
   email: string;
   fullName: string;
+  avatarUrl: string | null; // Cloudinary URL (D-014)
   role: UserRole;
   status: 'ACTIVE' | 'SUSPENDED';
   createdAt: string;
+  // Created empty at signup. Only the one for the user's role is set (admins have none).
+  freelancerProfile: FreelancerProfile | null;
+  employerProfile: EmployerProfile | null;
+}
+
+export interface FreelancerProfile {
+  bio: string;
+  skills: string[];
+  portfolioLinks: string[];
+  location: string;
+}
+
+export interface EmployerProfile {
+  companyName: string | null;
+  bio: string;
+  location: string;
+}
+
+export interface FreelancerProfileRequest extends FreelancerProfile {
+  avatarUrl: string | null;
+}
+
+export interface EmployerProfileRequest extends Omit<EmployerProfile, 'companyName'> {
+  avatarUrl: string | null;
+  companyName: string;
 }
 
 export interface AuthResponse {
@@ -25,6 +51,19 @@ export interface SignupRequest {
 
 export type LoginRequest = Pick<SignupRequest, 'email' | 'password'>;
 
+/** After a profile save, put the returned user into the "me" cache (no refetch needed). */
+async function saveUserToCache(
+  dispatch: (action: unknown) => unknown,
+  queryFulfilled: Promise<{ data: User }>,
+) {
+  try {
+    const { data: user } = await queryFulfilled;
+    dispatch(authApi.util.upsertQueryData('getMe', undefined, user));
+  } catch {
+    // The save failed: the form shows the error, and the cache stays as it was.
+  }
+}
+
 export const authApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     signup: build.mutation<AuthResponse, SignupRequest>({
@@ -38,7 +77,26 @@ export const authApi = baseApi.injectEndpoints({
       transformResponse: (response: { user: User }) => response.user,
       providesTags: ['Me'],
     }),
+    // Saving returns the updated user, which replaces the cached "me" (header avatar too).
+    updateFreelancerProfile: build.mutation<User, FreelancerProfileRequest>({
+      query: (data) => ({ url: '/auth/me/freelancer-profile', method: 'PUT', data }),
+      transformResponse: (response: { user: User }) => response.user,
+      onQueryStarted: (_request, { dispatch, queryFulfilled }) =>
+        saveUserToCache(dispatch, queryFulfilled),
+    }),
+    updateEmployerProfile: build.mutation<User, EmployerProfileRequest>({
+      query: (data) => ({ url: '/auth/me/employer-profile', method: 'PUT', data }),
+      transformResponse: (response: { user: User }) => response.user,
+      onQueryStarted: (_request, { dispatch, queryFulfilled }) =>
+        saveUserToCache(dispatch, queryFulfilled),
+    }),
   }),
 });
 
-export const { useSignupMutation, useLoginMutation, useGetMeQuery } = authApi;
+export const {
+  useSignupMutation,
+  useLoginMutation,
+  useGetMeQuery,
+  useUpdateFreelancerProfileMutation,
+  useUpdateEmployerProfileMutation,
+} = authApi;

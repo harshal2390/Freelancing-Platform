@@ -5,6 +5,9 @@ import {
   LayoutDashboardIcon,
   LogOutIcon,
   MenuIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+  PencilIcon,
   MessageSquareIcon,
   PlusIcon,
   SearchIcon,
@@ -14,11 +17,12 @@ import {
   WalletIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { NavLink, Outlet } from 'react-router';
+import { useState } from 'react';
+import { Link, NavLink, Outlet } from 'react-router';
 import { toast } from 'sonner';
 import { useAppDispatch } from '@/app/store';
 import { getInitials, Logo, ThemeToggle } from '@/components/shared';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,7 +36,7 @@ import {
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useGetMeQuery, type User, type UserRole } from '@/features/auth/authApi';
 import { loggedOut } from '@/features/auth/authSlice';
-import { cn } from '@/lib/utils';
+import { cn, getCloudinaryThumbnail } from '@/lib/utils';
 
 interface NavItem {
   label: string;
@@ -43,19 +47,20 @@ interface NavItem {
 const NAV_ITEMS: Record<UserRole, NavItem[]> = {
   FREELANCER: [
     { label: 'Dashboard', icon: LayoutDashboardIcon, to: '/dashboard' },
-    { label: 'Find work', icon: SearchIcon },
+    { label: 'Find work', icon: SearchIcon, to: '/jobs' },
     { label: 'My bids', icon: SendIcon },
     { label: 'Contracts', icon: FileTextIcon },
     { label: 'Messages', icon: MessageSquareIcon },
     { label: 'Payouts', icon: WalletIcon },
-    { label: 'Profile', icon: UserIcon },
+    { label: 'Profile', icon: UserIcon, to: '/profile' },
   ],
   EMPLOYER: [
     { label: 'Dashboard', icon: LayoutDashboardIcon, to: '/dashboard' },
-    { label: 'My jobs', icon: BriefcaseIcon },
+    { label: 'My jobs', icon: BriefcaseIcon, to: '/my-jobs' },
+    { label: 'Browse jobs', icon: SearchIcon, to: '/jobs' },
     { label: 'Contracts', icon: FileTextIcon },
     { label: 'Messages', icon: MessageSquareIcon },
-    { label: 'Profile', icon: UserIcon },
+    { label: 'Profile', icon: UserIcon, to: '/profile' },
   ],
   ADMIN: [
     { label: 'Overview', icon: LayoutDashboardIcon, to: '/dashboard' },
@@ -71,12 +76,16 @@ const ROLE_LABEL: Record<UserRole, string> = {
   ADMIN: 'Admin',
 };
 
-function SidebarNav({ user }: { user: User }) {
+const SIDEBAR_STORAGE_KEY = 'freelancehub.sidebarOpen';
+
+function SidebarNav({ user, onLogOut }: { user: User; onLogOut: () => void }) {
   return (
     <nav className="flex flex-1 flex-col gap-1 p-3">
       {user.role === 'EMPLOYER' && (
-        <Button className="mb-3 w-full justify-start" disabled title="Arrives in Slice 3">
-          <PlusIcon /> Post a job
+        <Button asChild className="mb-3 w-full justify-start">
+          <Link to="/jobs/new">
+            <PlusIcon /> Post a job
+          </Link>
         </Button>
       )}
       {NAV_ITEMS[user.role].map(({ label, icon: Icon, to }) =>
@@ -107,6 +116,13 @@ function SidebarNav({ user }: { user: User }) {
           </span>
         ),
       )}
+      <Button
+        variant="ghost"
+        onClick={onLogOut}
+        className="mt-auto w-full justify-start gap-3 px-3 text-muted-foreground hover:text-foreground"
+      >
+        <LogOutIcon className="size-4" /> Log out
+      </Button>
     </nav>
   );
 }
@@ -115,6 +131,10 @@ function SidebarNav({ user }: { user: User }) {
 export default function AppLayout() {
   const dispatch = useAppDispatch();
   const { data: user } = useGetMeQuery();
+  // Desktop only: the sidebar can be closed with a button. The choice is saved in localStorage.
+  const [isSidebarOpen, setIsSidebarOpen] = useState(
+    () => localStorage.getItem(SIDEBAR_STORAGE_KEY) !== 'false',
+  );
   if (!user) return null; // ProtectedRoute only renders this once the user is loaded
 
   const logOut = () => {
@@ -122,13 +142,28 @@ export default function AppLayout() {
     toast.success('You have been logged out');
   };
 
+  const toggleSidebar = () => {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, String(!isSidebarOpen));
+    setIsSidebarOpen(!isSidebarOpen);
+  };
+
   return (
-    <div className="min-h-svh bg-muted/30 lg:grid lg:grid-cols-[16rem_1fr]">
-      <aside className="sticky top-0 hidden h-svh flex-col border-r bg-sidebar lg:flex">
+    <div
+      className={cn(
+        'min-h-svh bg-muted/30 lg:grid',
+        isSidebarOpen ? 'lg:grid-cols-[16rem_1fr]' : 'lg:grid-cols-1',
+      )}
+    >
+      <aside
+        className={cn(
+          'sticky top-0 hidden h-svh flex-col border-r bg-sidebar',
+          isSidebarOpen && 'lg:flex',
+        )}
+      >
         <div className="flex h-16 items-center border-b px-5">
           <Logo />
         </div>
-        <SidebarNav user={user} />
+        <SidebarNav user={user} onLogOut={logOut} />
       </aside>
 
       <div className="flex min-w-0 flex-col">
@@ -143,9 +178,19 @@ export default function AppLayout() {
               <SheetTitle className="flex h-16 items-center border-b px-5">
                 <Logo />
               </SheetTitle>
-              <SidebarNav user={user} />
+              <SidebarNav user={user} onLogOut={logOut} />
             </SheetContent>
           </Sheet>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden lg:inline-flex"
+            onClick={toggleSidebar}
+            aria-label={isSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+          >
+            {isSidebarOpen ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
+          </Button>
+          {!isSidebarOpen && <Logo className="hidden lg:flex" />}
 
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
@@ -153,6 +198,9 @@ export default function AppLayout() {
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="h-10 gap-2 px-2">
                   <Avatar className="size-8">
+                    {user.avatarUrl && (
+                      <AvatarImage src={getCloudinaryThumbnail(user.avatarUrl, 64, 64)} alt="" />
+                    )}
                     <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
                       {getInitials(user.fullName)}
                     </AvatarFallback>
@@ -171,6 +219,13 @@ export default function AppLayout() {
                   <p className="truncate text-xs text-muted-foreground">{user.email}</p>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                {user.role !== 'ADMIN' && (
+                  <DropdownMenuItem asChild>
+                    <Link to="/profile?edit=true">
+                      <PencilIcon /> Edit profile
+                    </Link>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={logOut}>
                   <LogOutIcon /> Log out
                 </DropdownMenuItem>

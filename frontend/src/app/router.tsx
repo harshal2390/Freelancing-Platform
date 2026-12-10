@@ -2,13 +2,18 @@ import { Loader2Icon } from 'lucide-react';
 import { createBrowserRouter, Link, Navigate, Outlet, useLocation } from 'react-router';
 import AppLayout from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
-import { useGetMeQuery } from '@/features/auth/authApi';
+import { useGetMeQuery, type UserRole } from '@/features/auth/authApi';
 import AuthLayout from '@/features/auth/AuthLayout';
 import { selectIsLoggedIn } from '@/features/auth/authSlice';
 import LoginPage from '@/features/auth/LoginPage';
 import SignupPage from '@/features/auth/SignupPage';
 import DashboardPage from '@/features/dashboard/DashboardPage';
+import JobDetailPage from '@/features/jobs/JobDetailPage';
+import JobFormPage from '@/features/jobs/JobFormPage';
+import JobListPage from '@/features/jobs/JobListPage';
+import MyJobsPage from '@/features/jobs/MyJobsPage';
 import LandingPage from '@/features/landing/LandingPage';
+import ProfilePage from '@/features/profile/ProfilePage';
 import { useAppSelector } from './store';
 
 /**
@@ -51,6 +56,15 @@ function GuestRoute() {
   return isLoggedIn ? <Navigate to={from ?? '/dashboard'} replace /> : <Outlet />;
 }
 
+/**
+ * Only for some roles (use inside ProtectedRoute, so the user is loaded).
+ * Other roles go back to the dashboard. The API checks roles too: this only hides pages.
+ */
+function RoleRoute({ roles }: { roles: UserRole[] }) {
+  const { data: user } = useGetMeQuery();
+  return user && roles.includes(user.role) ? <Outlet /> : <Navigate to="/dashboard" replace />;
+}
+
 function NotFoundPage() {
   return (
     <div className="flex min-h-svh flex-col items-center justify-center gap-4 text-center">
@@ -80,7 +94,26 @@ export const router = createBrowserRouter([
   {
     element: <ProtectedRoute />,
     children: [
-      { element: <AppLayout />, children: [{ path: '/dashboard', element: <DashboardPage /> }] },
+      {
+        element: <AppLayout />,
+        children: [
+          { path: '/dashboard', element: <DashboardPage /> },
+          { path: '/jobs', element: <JobListPage /> },
+          { path: '/jobs/:id', element: <JobDetailPage /> },
+          {
+            element: <RoleRoute roles={['EMPLOYER']} />,
+            children: [
+              { path: '/jobs/new', element: <JobFormPage /> },
+              { path: '/jobs/:id/edit', element: <JobFormPage /> },
+              { path: '/my-jobs', element: <MyJobsPage /> },
+            ],
+          },
+          {
+            element: <RoleRoute roles={['FREELANCER', 'EMPLOYER']} />,
+            children: [{ path: '/profile', element: <ProfilePage /> }],
+          },
+        ],
+      },
     ],
   },
   { path: '*', element: <NotFoundPage /> },

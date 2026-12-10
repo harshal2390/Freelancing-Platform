@@ -1,7 +1,7 @@
 # FreelanceHub — Product Spec (MVP)
 
-> Status: Draft v1 · 2026-12-09
-> Tech stack: see [decisions.md](decisions.md) (D-001 to D-005)
+> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014).
+> Tech stack and decisions: see [decisions.md](decisions.md).
 > Purpose: a working, portfolio-grade prototype that shows real-world engineering (escrow payments, real-time chat, roles) for junior software developer interviews.
 
 ---
@@ -12,21 +12,22 @@ Freelancers often finish a project and then get paid **partly or not at all** by
 
 **Solution: escrow.** The employer pays the full project amount **up front**. The platform holds it, and releases it to the freelancer only when the work is delivered and approved. If the project fails, the money goes back to the employer.
 
-Not in scope: protecting employers from bad freelancers beyond the refund rules in §8. The reverse problem (employer pays, freelancer underdelivers) is not a goal of this product.
+Not in scope: protecting employers from bad freelancers beyond the dispute and refund rules in §7.
 
 ---
 
 ## 2. Users & roles
 
-| Role           | Can do                                                                                                                                 |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **Employer**   | Post jobs, review bids, hire a freelancer, fund escrow, chat, approve delivery, request cancellation, open a dispute                   |
-| **Freelancer** | Build a profile, connect a Stripe account, browse jobs, place bids, chat, mark work as delivered, request cancellation, open a dispute |
-| **Admin**      | Resolve disputes, force-release or refund escrow, suspend users, view all contracts and payments                                       |
+| Role           | Can do                                                                                                                                             |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Employer**   | Edit profile, post / edit / delete jobs, browse all jobs, review bids and view bidders' profiles, hire, fund escrow, chat, approve, open a dispute |
+| **Freelancer** | Edit profile, connect Stripe, browse all jobs, bid, chat, mark work as delivered, cancel a contract (refunds the employer), open a dispute         |
+| **Admin**      | Decide disputes (release or refund), suspend / unsuspend users, view users, jobs and contracts                                                     |
 
-- **Audience:** IT and tech projects (development, design, etc.). No specific country or market. This is a demo or portfolio product.
+- **Audience:** IT and tech projects (development, design, etc.). Demo / portfolio product.
+- **Country and money:** **US only, USD only.** Stripe test mode only.
 - **Account checks:** no email verification and no ID/KYC checks. Stripe handles payout identity checks during Stripe Connect onboarding (test mode).
-- **Cost to users:** free to sign up and use. The platform earns only from commission (§3.7).
+- **Cost to users:** free to sign up. The platform earns only from the freelancer fee (§3.7).
 
 ---
 
@@ -34,104 +35,172 @@ Not in scope: protecting employers from bad freelancers beyond the refund rules 
 
 ### 3.1 Accounts
 
-- Sign up and log in with email and password
-- Each account picks **one** role at signup: Freelancer or Employer (admins are never created through signup)
-- Login gives one JWT access token (no refresh token yet, see decisions D-003). When it expires, the user logs in again. Logout happens in the browser.
+- Sign up and log in with email and password.
+- Each account picks **one** role at signup: Freelancer or Employer. Admins are created only by the seed script.
+- Login gives one JWT access token (no refresh token, D-003). When it expires, the user logs in again. Logout happens in the browser.
+- A suspended user can't log in, and their token stops working at once.
 
 ### 3.2 Profiles
 
-- **Freelancer profile:** name, bio, skills, hourly or expected rate, portfolio (links and/or items), location
-- **Employer profile:** name or company, bio, location _(fields to confirm, Q2)_
+- **Both roles:** an optional **profile photo** (shown on the profile and in the header avatar; initials when there's none).
+- **Freelancer profile:** bio, skills (1–15), portfolio links (0–5 URLs), location. No hourly rate.
+- **Employer profile:** company name (optional), bio, location.
+- **Images:**
+  - JPG, PNG or WebP, max 2 MB.
+  - Uploaded from the browser straight to **Cloudinary** with a signature from our backend (D-014). We store only the image URL, and the backend accepts only URLs from our own Cloudinary account.
+  - Old images aren't deleted from Cloudinary when they are replaced.
+- The user's full name comes from signup and isn't edited on the profile page.
+- A freelancer profile is **complete** when it has a bio, at least one skill and a location. A freelancer needs a **complete profile and a connected Stripe account** before they can bid.
+- **Who sees what:**
+  - An employer can view a freelancer's profile **only if that freelancer bid on one of the employer's jobs**.
+  - A job page shows the employer's name, company and location to everyone.
 
-### 3.3 Jobs (employer posts, freelancers bid)
+### 3.3 Jobs
 
-- Employer creates a job with a title, description, budget (fixed), deadline, category, and attachments
-- Freelancers browse and search open jobs
-- Job states: `Open → In progress (hired) → Completed / Cancelled`, plus `Closed` if the employer closes it without hiring
+- An employer creates a job with a title, description, category, required skills (1–10) and a **fixed budget**, plus an optional **cover image** (same image rules as §3.2). Jobs have **no deadline** (the deadline lives on the contract, §3.5) and **no file attachments** (links can go in the description).
+- Jobs are shown as a **grid of cards**: cover image (or a category placeholder), title, budget, category, up to 3 skills, employer and posted time.
+- **Categories (fixed list):** Web development, Mobile development, Design, Writing, Data & AI, DevOps, Other.
+- **Everyone logged in browses all OPEN jobs** (employers too). Only freelancers can bid.
+- **Search:**
+  - The keyword matches the title (partial, any case) **or** one skill exactly (skills are saved in lowercase).
+  - Optional category filter. Newest first, 12 per page.
+- **Job states:**
 
-### 3.4 Bids / proposals
+  ```
+  OPEN ──hire──▶ IN_PROGRESS ──▶ COMPLETED
+    │                  └──────────▶ CANCELLED
+    └─ edit / delete (only while OPEN)
+  ```
 
-- A freelancer submits a bid with a price, a delivery time, and a cover message
-- One bid per freelancer per job. The freelancer can edit or withdraw it while the job is open _(Q3)_
-- The employer views all bids and picks one. All other bids are marked as not selected
+  - The job status follows its contract and changes in the same DB transaction: contract created → `IN_PROGRESS`, completed → `COMPLETED`, cancelled → `CANCELLED`.
+  - An employer who doesn't want to hire **deletes** the job (there is no "closed" state). Deleting a job also deletes its bids.
+
+### 3.4 Bids
+
+- A freelancer submits a bid with a price, delivery time (1–90 days) and a cover message.
+- The bid price can differ from the job's budget.
+- **One bid per freelancer per job.** A bid **can't be edited**. The freelancer can only **withdraw** a pending bid while the job is OPEN, and can't bid again on that job afterwards.
+- Bid states: `PENDING → ACCEPTED / REJECTED / WITHDRAWN`.
+- The employer sees all bids on their job and accepts **one**. All other pending bids become `REJECTED` ("not selected"). One hire per job.
 
 ### 3.5 Contracts & escrow
 
-- Accepting a bid creates a **contract** for the agreed price, which is a **single full payment**. There are no milestones.
-- The employer must **fund the full amount** through Stripe before work begins. Until then, the contract is `Awaiting funding`.
-- Funds are held by the platform. The freelancer has **no wallet**: money goes straight from escrow to their Stripe connected account.
-- Contract states:
-  `Awaiting funding → Active → Delivered → Completed (paid out)`
-  plus side branches: `Cancelled (refunded)`, `Disputed → Resolved`.
+- Accepting a bid creates a **contract** for the bid price: a **single full payment**, no milestones.
+- The employer must **fund the full price** through Stripe before work starts. Until then, the contract is `AWAITING_FUNDING`.
+- Funds are held in the platform's Stripe balance. The freelancer has **no wallet**: money goes from escrow straight to their Stripe connected account.
+- **Due date** = funded date + the bid's delivery days. It is **only shown** (with an "Overdue" badge). Nothing happens automatically when it passes.
+- **Contract states:**
+
+  ```
+  AWAITING_FUNDING ──pay──▶ ACTIVE ──deliver──▶ DELIVERED ──approve / 7 days──▶ COMPLETED
+         │                    │                     │
+         │ cancel             │ freelancer cancels  │ freelancer cancels
+         ▼ (no money)         ▼ (full refund)       ▼ (full refund)
+     CANCELLED            CANCELLED             CANCELLED
+                              │                     │
+                              └──── dispute ────────┴──▶ DISPUTED ──admin──▶ COMPLETED or CANCELLED
+  ```
+
+- Every status change goes through **one table of allowed transitions** in the code. Anything else is rejected (409).
 
 ### 3.6 Delivery, approval & payout
 
-- The freelancer clicks **"Mark as delivered"**, which can include an optional message
-- The employer either **approves** (money is released) or **requests changes** (the contract goes back to Active)
-- **Auto-release:** if the employer does nothing for **7 days** after delivery, the funds are released automatically. An open dispute pauses this timer.
-- Payout goes to the freelancer's Stripe connected account. The freelancer must **finish Stripe onboarding before they can bid**.
+- The freelancer clicks **"Mark as delivered"**, with an optional message.
+- The employer either **approves** (money is released) or **opens a dispute**. There is **no "request changes" loop**. The two sides talk in chat before delivery.
+- **Auto-release:** if the employer does nothing for **7 days** after delivery, the money is released automatically (a scheduled DB check, D-005). A dispute stops the auto-release.
+- **Payout:** the platform transfers `price − freelancer fee` to the freelancer's Stripe connected account. Then the contract becomes `COMPLETED`.
+- **If the transfer fails** (for example, the freelancer's Stripe account is restricted): the payment is saved as `FAILED`, the contract stays `DELIVERED`, the freelancer sees "Payout on hold: fix your Stripe account", and the scheduled check tries again later.
 
 ### 3.7 Commission
 
-- **Both** the employer and the freelancer pay a platform commission, set when the contract is created
-- Proposed model: the employer pays `price + employer fee` at funding, and the freelancer receives `price − freelancer fee` at payout _(percentages = Q6)_
-- The fee breakdown is shown to both sides before the contract is accepted or funded
+- **Only the freelancer pays a fee: 10% of the price** (a config value, `PLATFORM_FEE_PERCENT`).
+- The employer pays exactly the price. The freelancer receives `price − 10%`.
+- The fee is calculated in cents and rounded to the nearest cent. It is saved on the contract when the contract is created.
+- **Stripe's own processing fee is paid by the platform** (it comes out of the platform's commission). It isn't added to either user's amount.
+- A refund always returns the **full price** to the employer. The platform earns nothing on a refunded contract.
+- The amount breakdown is shown before the employer hires and before they pay.
 
-### 3.8 Real-time chat
+### 3.8 Cancellation
 
-- Chat exists **only inside a contract**, between that contract's employer and freelancer. There is no chat before hiring.
-- Messages are real-time and kept **forever**
-- File and image sharing in chat: **decide later** (Q7)
+- **Before funding** (`AWAITING_FUNDING`): either side can cancel. No money moves.
+- **After funding** (`ACTIVE` or `DELIVERED`): **only the freelancer** can cancel, and the employer gets a **full refund**. The freelancer is giving up their own money, so this is safe.
+- An employer who wants out after funding **opens a dispute** (§3.9). This keeps the freelancer protected.
 
-### 3.9 Notifications
+### 3.9 Disputes (simple: admin decides)
 
-- **In-app only**: the app sends no email or SMS
-- Triggers include: new bid, bid accepted, contract funded, new chat message, work delivered, changes requested, payment released, refund issued, cancellation requested or accepted, and dispute opened or resolved
+- Either side can open a dispute on an `ACTIVE` or `DELIVERED` contract, with a reason (20–1000 characters). The contract becomes `DISPUTED`, and auto-release stops.
+- One open dispute per contract. Chat stays open during the dispute.
+- The admin reads the reason, the delivery message and the chat. Then the admin picks one:
+  - **Release to the freelancer:** transfer `price − fee` → contract `COMPLETED`.
+  - **Refund the employer:** full refund → contract `CANCELLED`.
+- **No split** and no time window for the two sides to agree first. The admin can add a short note explaining the decision.
 
-### 3.10 Admin panel
+### 3.10 Real-time chat
 
-- Lists of users, jobs, contracts, and payments
-- Dispute queue. For each dispute the admin can: release to the freelancer, refund the employer, or split the funds
-- Suspend or ban a user
+- Chat exists **only inside a contract**, between its employer and freelancer, from the moment the contract is created. There is no chat before hiring.
+- **Text only** (1–2000 characters). No files in chat.
+- Messages are real-time and kept **forever**. After the contract is `COMPLETED` or `CANCELLED`, the chat is read-only.
+- An admin can read the chat of a **disputed** contract.
+
+### 3.11 Notifications
+
+- **In-app only** (a bell with an unread count, pushed live). No email or SMS.
+- **5 triggers:**
+  1. New bid → the employer.
+  2. Hired (bid accepted) → the freelancer.
+  3. Contract funded → the freelancer.
+  4. Work delivered → the employer.
+  5. Money released or refunded (including after a dispute decision) → both sides.
+- New chat messages show as an unread count in the chat, not as notifications.
+
+### 3.12 Admin panel
+
+- Admins are created by the seed script.
+- They see lists of users, jobs and contracts (each contract shows its payments).
+- **Dispute queue:** release or refund. These are the **only** money actions an admin can take, and only on disputed contracts.
+- Suspend or unsuspend a user. Admins can't be suspended.
 
 ---
 
 ## 4. Out of scope (MVP)
 
 - Ratings and reviews
-- Protecting employers from poor-quality work, beyond the dispute and refund rules
-- A wallet or stored balance for freelancers
-- Milestones and partial payments
-- Hourly or time-tracked contracts
-- Blocking or flagging contact details shared in chat (off-platform deals)
-- Sending email or SMS of any kind (verification, notifications)
-- "Forgot password" / password reset
-- Refresh tokens and "log out of all devices" (to be decided later)
-- Employers searching for and inviting freelancers directly (only job post + bids)
-- Real money: **Stripe test mode only**
-- _Probably out of scope, to confirm (Q10): mobile app, video calls, multiple currencies, teams/agencies, subscriptions, AI matching_
+- A "request changes" loop after delivery
+- Split payouts in disputes, and a self-agreement window before the admin decides
+- Cancellation requests that the other side must accept (only the rules in §3.8)
+- Automatic refunds for missed deadlines, and expiry timers for unfunded contracts
+- Job deadlines (only the contract due date)
+- An hourly rate on profiles, hourly contracts, milestones, partial payments
+- A wallet or stored balance for freelancers, and a wallet history screen for employers
+- File uploads other than the profile photo and the job cover image (no PDFs, no chat files, no portfolio files: portfolio uses links)
+- Any email or SMS (verification, notifications), "forgot password"
+- Refresh tokens and "log out of all devices"
+- Employers searching for and inviting freelancers directly
+- Blocking contact details in chat
+- Mobile app, video calls, multiple currencies, teams/agencies, subscriptions, AI matching
+- Real money (Stripe test mode only) and chargeback handling
 
 ---
 
 ## 5. Data (main entities)
 
-| Entity                    | Key fields                                                                                                                                               |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **User**                  | email (unique), password (hashed), full name, role, status (active/suspended), created_at                                                                |
-| **FreelancerProfile**     | user, bio, skills[], rate, portfolio items, location, Stripe connected account id, payout-ready flag                                                     |
-| **EmployerProfile**       | user, name/company, bio, location                                                                                                                        |
-| **Job**                   | employer, title, description, budget, deadline, category, attachments[], status                                                                          |
-| **Bid**                   | job, freelancer, price, delivery days, cover message, status (pending / accepted / rejected / withdrawn)                                                 |
-| **Contract**              | job, employer, freelancer, agreed price, employer fee, freelancer fee, status, funded_at, delivered_at, auto_release_at, completed_at                    |
-| **Payment / Transaction** | contract, type (charge / transfer-to-freelancer / refund / commission), amount, Stripe reference id, status, timestamps                                  |
-| **Dispute**               | contract, opened_by, reason, evidence/notes, status (open / agreed / admin review / resolved), outcome (release / refund / split + amounts), resolved_at |
-| **CancellationRequest**   | contract, requested_by, reason, status (pending / accepted / refused → dispute), created_at                                                              |
-| **ProcessedStripeEvent**  | Stripe event id (unique), processed_at: used so each event is handled once                                                                               |
-| **Message**               | contract, sender, text, (attachment — Q7), sent_at, read_at                                                                                              |
-| **Notification**          | user, type, link/target, read flag, created_at                                                                                                           |
+Money is always stored as **whole-number cents** (`Int`). All times are stored in **UTC** and shown in the browser's local time.
 
-- Employers have **no wallet history screen** for the MVP. Each contract still keeps its own payment record for admin and audit use.
-- Chat messages are kept forever.
+| Entity                   | Key fields                                                                                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **User** ✅              | email (unique), password hash, full name, avatar url, role (FREELANCER / EMPLOYER / ADMIN), status (ACTIVE / SUSPENDED), created_at                                    |
+| **FreelancerProfile**    | user (1:1), bio, skills[], portfolio links[], location, Stripe connected account id, payouts-ready flag                                                                |
+| **EmployerProfile**      | user (1:1), company name, bio, location                                                                                                                                |
+| **Job**                  | employer, title, description, category, skills[], budget (cents), image url (optional), status (OPEN / IN_PROGRESS / COMPLETED / CANCELLED), created_at                |
+| **Bid**                  | job, freelancer, price (cents), delivery days, cover message, status (PENDING / ACCEPTED / REJECTED / WITHDRAWN). Unique (job, freelancer)                             |
+| **Contract**             | job (unique), bid, employer, freelancer, price, freelancer fee, status, delivery message, funded_at, due_at, delivered_at, auto_release_at, completed_at, cancelled_at |
+| **Payment**              | contract, type (CHARGE / TRANSFER / REFUND), amount (cents), Stripe reference id, status (PENDING / SUCCEEDED / FAILED), created_at                                    |
+| **Dispute**              | contract, opened_by, reason, status (OPEN / RESOLVED), outcome (RELEASE / REFUND), admin note, resolved_by, resolved_at                                                |
+| **ProcessedStripeEvent** | Stripe event id (unique), processed_at: each Stripe event is handled once only                                                                                         |
+| **Message**              | contract, sender, text, sent_at, read_at                                                                                                                               |
+| **Notification**         | user, type, text, link, read flag, created_at                                                                                                                          |
+
+The `CancellationRequest` table from v1 was removed (§3.8 needs no request records). The platform's commission isn't a Stripe payment: it is the contract's `freelancer fee`.
 
 ---
 
@@ -139,90 +208,88 @@ Not in scope: protecting employers from bad freelancers beyond the refund rules 
 
 ### 6.1 Happy path
 
-1. The employer and freelancer each sign up.
-2. The freelancer completes their profile and **must** connect Stripe (test mode) before bidding.
+1. The employer and the freelancer sign up.
+2. The freelancer completes their profile and connects Stripe (test mode).
 3. The employer posts a job.
-4. The freelancer browses jobs and submits a bid.
-5. The employer reviews bids and accepts one. A **contract is created** and the other bids are rejected.
-6. The employer **pays the full amount plus their fee** through Stripe, and the funds are held in escrow. The contract becomes **Active**.
+4. The freelancer browses or searches jobs and submits a bid.
+5. The employer reviews the bids (and the bidders' profiles) and accepts one. A **contract** is created, the other bids are rejected, and the job becomes IN_PROGRESS.
+6. The employer **pays the full price** through Stripe. The money is held in escrow and the contract becomes **ACTIVE** (with a due date).
 7. Both sides chat in real time inside the contract.
 8. The freelancer **marks the work as delivered**.
 9. The employer **approves**, or does nothing for 7 days and the payment auto-releases.
-10. The platform transfers **price − freelancer fee** to the freelancer's Stripe account. The contract becomes **Completed**.
+10. The platform transfers **price − 10%** to the freelancer's Stripe account. The contract and the job become **COMPLETED**.
 
-### 6.2 Changes requested
+### 6.2 Something goes wrong
 
-Delivered → the employer requests changes → Active → the freelancer re-delivers → (back to step 9).
-
-### 6.3 Refund / cancel
-
-See §7.
+- The freelancer can't finish → the freelancer cancels → full refund → CANCELLED.
+- The employer is unhappy, or the freelancer disappears → the employer opens a dispute → the admin releases or refunds.
+- The employer doesn't approve and doesn't answer → auto-release after 7 days. If the employer opened a dispute, the admin decides instead.
 
 ---
 
 ## 7. Edge cases & rules
 
-| #   | Situation                                                                                                   | Rule                                                                                                                                                                                                                                                                                                                                  |
-| --- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| E1  | Employer doesn't respond after delivery                                                                     | Auto-release to the freelancer after **7 days** (paused while a dispute is open)                                                                                                                                                                                                                                                      |
-| E2  | Freelancer disappears or misses the deadline                                                                | Employer gets a **full refund**. _Trigger (employer request vs. automatic after X days past deadline) = Q11_                                                                                                                                                                                                                          |
-| E3  | Employer never funds the contract                                                                           | Contract stays `Awaiting funding`. _Expire after X days and reopen the job? = Q12_                                                                                                                                                                                                                                                    |
-| E4  | Disagreement over delivery (dispute)                                                                        | **Decided (Upwork/Fiverr style):** either side can open a dispute, which freezes auto-release. Both sides first try to agree between themselves (full release, full refund, or a split). If they can't, an **admin reviews the chat and delivery and decides**: release, refund, or split. _Length of the self-agreement window = Q4_ |
-| E5  | Cancellation mid-project                                                                                    | **Decided (Fiverr style):** one side requests cancellation, the other accepts, and the employer gets a **full refund**. If the other side refuses, it becomes a dispute (E4). Cancelling before the work is funded is free.                                                                                                           |
-| E6  | Payment fails or card is declined                                                                           | Contract stays `Awaiting funding` and the employer can retry. No work starts without funding.                                                                                                                                                                                                                                         |
-| E7  | Freelancer's Stripe account becomes restricted after hiring (onboarding is already required before bidding) | The payout is held until the account is fixed, and the freelancer is notified                                                                                                                                                                                                                                                         |
-| E8  | Commission on refunds                                                                                       | _Is the employer's fee refunded too? = Q14_                                                                                                                                                                                                                                                                                           |
-| E9  | Duplicate or retried payment events                                                                         | Each Stripe event is processed **once only**. Money must never be released or refunded twice.                                                                                                                                                                                                                                         |
-| E10 | User suspended mid-contract                                                                                 | _Q15_                                                                                                                                                                                                                                                                                                                                 |
-| E11 | Chargeback/fraud                                                                                            | Use Stripe's standard protections and handle Stripe events properly. Detailed chargeback handling is not in the MVP (test mode).                                                                                                                                                                                                      |
+| #   | Situation                                             | Rule                                                                                                                                          |
+| --- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | Employer doesn't respond after delivery               | Auto-release after **7 days**, unless a dispute is open.                                                                                      |
+| E2  | Freelancer disappears or the contract is overdue      | No automatic refund. The employer opens a dispute, and the admin refunds.                                                                     |
+| E3  | Employer never funds the contract                     | It stays `AWAITING_FUNDING`. Either side can cancel it at no cost, and the job becomes CANCELLED. No expiry timer.                            |
+| E4  | Disagreement over the work                            | Dispute → the admin decides: release or refund (§3.9).                                                                                        |
+| E5  | Cancellation                                          | Before funding: either side, free. After funding: the freelancer only, full refund. The employer uses a dispute (§3.8).                       |
+| E6  | Card declined or payment fails                        | It stays `AWAITING_FUNDING`, and the employer can retry. No work starts without funding.                                                      |
+| E7  | Freelancer's Stripe account restricted at payout time | The payment is `FAILED`, the contract stays `DELIVERED`, the freelancer is told, and the scheduled check retries (§3.6).                      |
+| E8  | Commission on refunds                                 | None. The employer gets the full price back. The platform absorbs Stripe's processing fee.                                                    |
+| E9  | Duplicate or retried Stripe events                    | Each event is processed **once only** (`ProcessedStripeEvent`). Transfers and refunds use an idempotency key. Money is never moved twice.     |
+| E10 | User suspended mid-contract                           | They can't log in. The contract stays as it is. The other side can open a dispute, and the admin resolves it.                                 |
+| E11 | Approve and auto-release at the same moment           | Only one wins: the status changes with a conditional update (`where status = DELIVERED`), and only the request that changed the row pays out. |
+| E12 | Edit or delete a job that isn't OPEN                  | Rejected (409).                                                                                                                               |
+| E13 | Chargebacks / fraud                                   | Stripe's standard protections. Not handled in the MVP (test mode).                                                                            |
 
 ---
 
 ## 8. Testing approach
 
-A **mix** of the following:
+- **Automated tests (Jest + Supertest, Prisma mocked):**
+  - Every allowed and every blocked contract transition.
+  - Fee maths in cents.
+  - Auto-release timing.
+  - Dispute outcomes.
+  - Role and ownership rules (e.g. a freelancer can't approve, an employer can't edit another employer's job).
+- **Stripe test mode, end to end:**
+  - Fund with test cards (success, decline, 3-D Secure).
+  - Release to a test connected account.
+  - Refund.
+- **Manual checklist:** happy path (§6.1), auto-release, freelancer cancel, dispute → admin release, dispute → admin refund, declined card.
+- **Real-time chat:** two browsers messaging inside the same contract, and an outsider being blocked.
+- **Playwright** (Slice 10): the full happy path.
 
-- **Automated tests:** escrow state changes (every allowed and every blocked transition), commission math, auto-release timing, refund and dispute outcomes, role permissions (e.g., a freelancer can't approve their own delivery)
-- **Stripe test mode, end to end:** fund with Stripe test cards (success, decline, 3-D Secure), release to a test connected account, refund
-- **Manual scenario checklist:** happy path (§6.1), changes requested, auto-release, mutual cancel, dispute → admin split, declined card
-- **Real-time chat:** two browsers or users messaging inside the same contract, and an outsider being blocked from reading it
+**Critical invariants (confirmed):**
 
-**Critical invariants (proposed, confirm = Q16):**
-
-1. Money is **never released without** employer approval, auto-release, or an admin decision.
-2. Money is **never paid out twice**, and never both refunded and released.
-3. For every contract, `funded = paid to freelancer + refunded + commission` (the books always balance).
-4. Only the two parties on a contract (and admins) can see its chat.
+1. Money is **only released** by employer approval, the 7-day auto-release, or an admin dispute decision.
+2. Money is **never moved twice**, and a contract is never both refunded and released.
+3. **The books balance:** a completed contract has `charge = transfer + freelancer fee`. A cancelled, funded contract has `charge = refund`. Stripe's processing fee is the platform's cost and sits outside this check.
+4. Only the two parties on a contract can read its chat, plus an admin when the contract is disputed.
+5. Contract status changes only through the allowed-transitions table.
 
 ---
 
 ## 9. Decisions log
 
-| Date       | Decision                                                                     |
-| ---------- | ---------------------------------------------------------------------------- |
-| 2026-12-09 | Auto-release after **7 days** of employer silence following delivery         |
-| 2026-12-09 | Freelancer must connect Stripe **before bidding**                            |
-| 2026-12-09 | Dispute flow (E4) and mutual cancellation (E5) accepted as written           |
-| 2026-12-09 | Freelancer disappears → full refund; declined card → contract stays unfunded |
-| 2026-12-09 | Every Stripe event processed once only                                       |
-| 2026-12-09 | Ratings & reviews **removed** from the MVP                                   |
-| 2026-12-09 | One role per account (Q1). No email of any kind, no forgot-password          |
-| 2026-12-09 | Auth = single JWT access token in localStorage, no refresh token (for now)   |
+| Date       | Decision                                                                      |
+| ---------- | ----------------------------------------------------------------------------- |
+| 2026-12-09 | Auto-release after **7 days** of employer silence following delivery          |
+| 2026-12-09 | Freelancer must connect Stripe **before bidding**                             |
+| 2026-12-09 | Every Stripe event processed once only                                        |
+| 2026-12-09 | Ratings & reviews **removed** from the MVP                                    |
+| 2026-12-09 | One role per account. No email of any kind, no forgot-password                |
+| 2026-12-09 | Auth = single JWT access token in localStorage, no refresh token (for now)    |
+| 2026-12-10 | **Simplified scope (D-012):** see the list below                              |
+| 2026-12-10 | Profile photo + job cover image through **Cloudinary** signed uploads (D-014) |
+
+D-012 in short: US/USD only. No job deadline (contract due date only). Job states OPEN / IN_PROGRESS / COMPLETED / CANCELLED, with edit and delete while OPEN. Everyone browses jobs. Employers see bidders' profiles only. A complete profile is needed to bid. Bids can't be edited, only withdrawn. No hourly rate. No "request changes". A dispute is decided by the admin (release or refund, no split). Only the freelancer can cancel after funding. Freelancer fee 10% only, and the platform pays Stripe's fees. 5 notification triggers. Text-only chat. Search by title + skills. (Images were later added by D-014: only a profile photo and a job cover image.)
 
 ## 10. Open questions
 
-| #   | Question                                                                                         | Suggested default                              |
-| --- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| Q2  | Exact employer profile fields?                                                                   | Name/company, bio, location                    |
-| Q3  | Can a freelancer edit or withdraw a bid?                                                         | Yes, while the job is open                     |
-| Q4  | How long do the two sides get to agree before a dispute goes to the admin?                       | 3 days                                         |
-| Q6  | Commission percentages for each side?                                                            | e.g., employer 5%, freelancer 10%              |
-| Q7  | File and image sharing in chat?                                                                  | Decide later                                   |
-| Q10 | Confirm out of scope: mobile app, video calls, multi-currency, teams, subscriptions, AI matching | All out                                        |
-| Q11 | Missed deadline: automatic refund, or the employer must request it?                              | Employer requests it, with no automatic refund |
-| Q12 | Unfunded contract expiry?                                                                        | 3 days, then the job reopens                   |
-| Q14 | Is the employer's commission refunded on cancel or refund?                                       | Yes, a full refund including the fee           |
-| Q15 | What happens to an active contract if a user is suspended?                                       | Freeze it, and the admin resolves it           |
-| Q16 | Confirm the critical invariants in §8                                                            | Yes                                            |
-| Q17 | Job budget: fixed amount only, or a range? Is the bid price allowed to differ from the budget?   | Fixed budget; the bid can differ               |
-| Q18 | Can the employer reject all bids or close a job? Can they hire more than one freelancer per job? | Close yes; one hire per job                    |
+| #                                                                                                                                    | Question | Status |
+| ------------------------------------------------------------------------------------------------------------------------------------ | -------- | ------ |
+| None. Every question (Q2–Q19) was answered on 2026-12-10 and folded into the sections above (Q19, file storage = Cloudinary, D-014). |

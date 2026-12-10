@@ -115,3 +115,59 @@
   - The seed gives every role a ready login for manual tests (admin can't sign up).
 - Tradeoff I accept: Raw SQL (`$queryRaw`) skips `omit`, so never return users from raw SQL. The seed password is public, so never run the seed on a real database.
 - Revisit if: We deploy somewhere shared. The seed must not run there.
+
+## D-012: Simpler MVP scope: spec v2 (2026-12-10)
+
+- Problem: Spec v1 had too many sub-systems (dispute negotiation with splits, cancellation requests, several timers, two-sided fees, uploads) for a junior developer's prototype. It also left 14 questions open.
+- Options:
+  - A) Keep v1 and answer each question when its slice starts.
+  - B) Cut to the core (escrow + Stripe + chat + roles + admin disputes) and answer everything now.
+- Chosen: **B**. Spec v2 changes:
+  - US/USD only. Money is whole-number cents, times are UTC.
+  - Jobs have no deadline. The contract has a due date (funded date + delivery days) that is only shown.
+  - Job states: `OPEN → IN_PROGRESS → COMPLETED / CANCELLED`. Edit and delete only while OPEN. No "closed" state (delete instead).
+  - Everyone logged in browses jobs. Only freelancers bid. A bid can't be edited, only withdrawn (no re-bid on the same job). Employers see a freelancer's profile only if that freelancer bid on their job.
+  - A freelancer needs a complete profile (bio, 1+ skill, location) and Stripe to bid. No hourly rate.
+  - No "request changes" loop: the employer approves or disputes.
+  - **Dispute:** either side opens one, and the admin decides release or refund. No split, no negotiation window.
+  - **Cancellation:** either side before funding. After funding, only the freelancer (full refund). No `CancellationRequest` table.
+  - **Fee:** only the freelancer pays, 10% (`PLATFORM_FEE_PERCENT`). The platform absorbs Stripe's processing fee.
+  - 5 notification triggers. Text-only chat. No uploads in the MVP (links only). Search by title + skills.
+  - No timers except the 7-day auto-release (plus retrying failed payouts in the same check).
+- Why: Fewer states and payment paths mean fewer bugs around money, and code Harshal can fully explain. The interview story stays: escrow, the state machine, webhooks, idempotency, real-time chat.
+- Tradeoff I accept: Less realistic dispute handling (no partial payouts). Employers can't cancel a funded contract on their own. The landing page fee example (5% / 10%) must be changed to "10% freelancer fee" (in Slice 5).
+- Revisit if: The MVP is finished early. Then split payouts or file uploads are the first extras.
+
+## D-013: Slice 3 data design: profiles and jobs (2026-12-10)
+
+- Problem: Store profiles and jobs simply, ready for bids (Slice 4) and contracts (Slice 5).
+- Options considered: one shared profile table vs two tables; skill and category tables vs arrays and an enum; `Decimal` vs cents; Postgres full-text search vs `ILIKE`.
+- Chosen (simple defaults):
+  - **Two tables**, `FreelancerProfile` and `EmployerProfile`, 1:1 with `User` (unique `userId`). **Changed 2026-12-10 (Harshal):** the empty profile row is **created at signup** (nested create in `registerUser`), and a data migration added one for every existing user. `GET /auth/me` (and login/signup) return the user **with** the profile. Editing is `PUT /auth/me/freelancer-profile` / `employer-profile` in `auth.service` (a plain `update`). There is no separate profile route, controller or service: fewer files, and no "maybe there is no profile" case. `profile.validator.ts` stays (the job validator reuses its image and skills checks).
+  - Skills and portfolio links are **Postgres text arrays** (`String[]`). Skills are saved trimmed and lowercase.
+  - The job category is a **Prisma enum**: `WEB_DEVELOPMENT, MOBILE_DEVELOPMENT, DESIGN, WRITING, DATA_AI, DEVOPS, OTHER`.
+  - The budget is **`budgetCents Int`**, from $5 to $100,000.
+  - Search: the title uses Prisma `contains` + `mode: 'insensitive'`, OR the skills use `has` (exact, lowercase). Category filter. Newest first. **Page numbers**, 12 per page (fills a 3-column grid).
+  - Query strings are checked with a `validateQuery` middleware. It stores the cleaned values in `res.locals.query`, because `req.query` is read-only in Express 5. A bad uuid in `:id` gives 404, not 500.
+  - Edit and delete are **plain CRUD**: `findUnique` → 404 if missing or someone else's → 409 if not OPEN → `update` / `delete` (Harshal chose readability). There is a tiny gap between the check and the write, which is acceptable for jobs. Money changes (Slice 7) must use a one-step conditional write instead. Deleting a job deletes its bids (cascade, from Slice 4).
+- Why: These are the most common patterns, with no raw SQL and no extra tables, and they're easy to explain.
+- Tradeoff I accept: A partial skill search ("rea" → "react") doesn't work. Adding a category needs a migration. Page numbers can skip or repeat a row if jobs are added while someone is paging.
+- Revisit if: There are a lot of jobs (then use full-text search or cursor pagination).
+
+## D-014: Images through Cloudinary, signed uploads (2026-12-10)
+
+- Problem: Harshal wants a profile photo (both roles) and a cover image on each job, shown in a job grid. Files must survive deploys, so they can't be stored on the app server's disk.
+- Options:
+  - A) **Signed** upload from the browser to Cloudinary, where the backend creates the signature with the `cloudinary` npm package.
+  - B) Unsigned upload preset (no backend code, but anyone who knows the preset name can upload to our account).
+  - C) Upload through our server with `multer` (2 libraries, and our server carries every file).
+- Chosen: **A**, with these simple defaults:
+  - Two small endpoints: `POST /api/uploads/avatar-signature` (any logged-in user) and `POST /api/uploads/job-image-signature` (employers only). Each returns `{ cloudName, apiKey, timestamp, signature, folder, allowedFormats }`. Two paths instead of one with a body means the role check comes from `requireRole` and needs no extra validator. The **API secret never leaves the backend**. Folders: `freelancehub/avatars` and `freelancehub/jobs`.
+  - The browser checks the type (JPG/PNG/WebP) and size (max 2 MB), then uploads directly to Cloudinary with `fetch`. It must **not** use our axios instance, because that would send our login token to Cloudinary.
+  - Only the image URL is stored: `User.avatarUrl` (one column for both roles; it arrives with `/auth/me`, so the header shows it) and `Job.imageUrl` (optional; jobs without an image show a category placeholder).
+  - The backend accepts an image URL only if it starts with `https://res.cloudinary.com/<our cloud name>/`.
+  - Old images aren't deleted from Cloudinary (no `publicId` column).
+  - Thumbnails are made by Cloudinary URL transforms in a small frontend helper: **`c_pad,b_auto`** = the whole image fits in the box, with the empty space filled by a colour from the image (Harshal didn't want images cropped or zoomed; was `c_fill`).
+- Why: A real, common pattern (direct-to-storage upload with a server signature) with one small backend library, and no file traffic through our server.
+- Tradeoff I accept: Unused images pile up in Cloudinary. The 2 MB limit is only checked in the browser (someone calling Cloudinary directly with a valid signature could upload a bigger image). That's fine for a test-mode prototype.
+- Revisit if: The free storage fills up (then store `publicId` and delete replaced images), or real users arrive (then use a signed upload preset with a server-side size limit).
