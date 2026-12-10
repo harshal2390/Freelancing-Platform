@@ -102,3 +102,16 @@
 - Why: Standard, readable structure for interviews. RTK Query keeps caching and loading states while axios gives one clear place for HTTP setup. shadcn/ui gives a modern look while we own the component code.
 - Tradeoff I accept: shadcn adds generated files in `components/ui/` and some dependencies (radix-ui, cn, class-variance-authority, next-themes, lucide-react, tw-animate-css, @fontsource-variable/geist).
 - Revisit if: The bundle grows too big (lazy-load routes).
+
+## D-011: Hide the password hash with Prisma `omit` + seed test users (2026-12-09)
+
+- Decision:
+  - `lib/prisma.ts` sets a global `omit: { user: { passwordHash: true } }`, so no query (`findUnique`, `findMany`, `create`, ...) returns the hash by default.
+  - Only `loginUser` asks for it with `omit: { passwordHash: false }`.
+  - `npm run db:seed` (backend) upserts 3 test users: `employer@`, `freelancer@` and `admin@freelancehub.test`, all with password `Password123!`. This is for local development only.
+- Why:
+  - Safe by default: a new endpoint can't leak the hash by mistake.
+  - This removed the `toPublicUser` helper.
+  - The seed gives every role a ready login for manual tests (admin can't sign up).
+- Tradeoff I accept: Raw SQL (`$queryRaw`) skips `omit`, so never return users from raw SQL. The seed password is public, so never run the seed on a real database.
+- Revisit if: We deploy somewhere shared. The seed must not run there.

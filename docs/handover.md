@@ -1,24 +1,27 @@
-# Handover (updated: 2026-12-09)
+# Handover (updated: 2026-12-10)
 
 ## Where we are
 
-Slice 1 is done and committed on `feature`. **Slice 2 (auth) is done and refactored**: simpler files, axios + RTK Query, toasts, shadcn/ui design with a landing page and light/dark mode. It's checked by Claude and **waiting for Harshal's browser test** and a commit. Next is Slice 3 (profiles + jobs).
+Slices 1 and 2 are **done and committed** on `feature` (Slice 2 = `1b1b250`: auth + refactor + design). The working tree is clean. **Next: plan Slice 3 (profiles + post/browse jobs)** in a new session. Planning comes first, with no code until Harshal says "go".
 
 ## Done
 
-- Product spec → `docs/spec.md`. Decisions D-001 to D-010 → `docs/decisions.md`.
+- Product spec → `docs/spec.md`. Decisions D-001 to D-011 → `docs/decisions.md`.
 - **Slice 1 (done, tested by Harshal, 2026-12-09):**
   - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
   - Frontend: Vite + React 19 + Tailwind 4, `/api` proxy to the backend. (The status page was removed in Slice 2; `GET /api/health` stays.)
   - Root: `.gitignore`, Prettier config. README "Getting started". CLAUDE.md stack, commands and folder structure.
   - Checked by Claude: backend typecheck, build and tests pass. Frontend build, lint and format pass. Live calls return 503 "database: down" (placeholder password), a JSON 404, a JSON 400 for bad JSON, and a 502 through the proxy when the backend is off → page shows "unreachable".
-- **Slice 2 (code done, 2026-12-09):** auth (single JWT, no email, no refresh token), then refactored to fewer files with axios + RTK Query + toasts, plus the new design (shadcn/ui, landing page, light/dark). Checked by Claude: backend typecheck, build and 24 tests pass; frontend build and lint pass; live signup/login/me and every page load through the proxy; test users deleted.
+- **Slice 2 (done, tested and committed by Harshal as `1b1b250`):** auth (single JWT, no email, no refresh token), refactored to fewer files with axios + RTK Query + toasts, plus the new design (shadcn/ui, landing page, light/dark). Backend 24 tests pass.
+  - Last fixes in this slice: Prisma `omit` hides `passwordHash` from every query (only `loginUser` asks for it, see D-011). The `toPublicUser` / `createAuthResponse` helpers were removed. `npm run db:seed` creates 3 test users (`employer@`, `freelancer@`, `admin@freelancehub.test`, password `Password123!`).
 - Design plan for all pages → `docs/design.md`.
 
 ## In progress (exact next step)
 
-- Harshal: run the Slice 2 checklist below, then ask Claude to commit Slice 2 on `feature`.
-- Then plan Slice 3.
+Start of the next session:
+
+1. **Plan Slice 3** (see below): Claude lists the decisions (profile and job DB design, job categories, how search works) and the files. Harshal chooses and says "go".
+2. Slice rules: freeze the scope after "go", update spec/decisions before code, and finish with Harshal's checklist and a commit.
 
 ## Next up
 
@@ -42,7 +45,7 @@ Rules for every slice:
   7. Run `npm test` (backend, 3 pass) and `npm run build` (both folders).
   8. `git status` must **not** list `backend/.env`.
 
-### Slice 2: Auth + design foundation ✅ code done, waiting for your test
+### Slice 2: Auth + design foundation ✅ done (`1b1b250`)
 
 - **Goal:** sign up as Freelancer or Employer, log in, stay logged in after F5, log out. Plus the app's look: landing page, auth screens, app shell, dashboard, light and dark mode.
 - **Built:**
@@ -153,6 +156,10 @@ Rules for every slice:
 
 ## Known bugs / things I don't understand yet
 
+- **Learning gaps from the Slice 2 quiz (2026-12-09), to review:**
+  - Why login compares against a dummy hash and gives one message: to stop **user enumeration** by message or by timing.
+  - The frontend expiry chain: `axiosBaseQuery` gets a 401 → `loggedOut` → listener in `store.ts` clears localStorage and the RTK cache → `ProtectedRoute` redirects to `/login`.
+  - Why there's no logout API: a stateless JWT means the server stores nothing to revoke. One is needed once refresh tokens or a token blocklist exist.
 - `npm audit` in the backend shows 4 "high" issues inside **Prisma 6's CLI tooling** (`effect`, `deepmerge-ts`). The fix is Prisma 7, which we chose not to use. They're not in our request code. Re-check when upgrading.
 - `npm audit` also shows "moderate" issues in Jest's dev-only dependencies (`minimatch`). These are dev tools only.
 - The backend uses TypeScript 5.9 because `ts-jest` doesn't support TypeScript 7 yet. The frontend uses TypeScript 7 from the Vite template.
@@ -173,5 +180,5 @@ See README "Getting started". Short version: create the DB `freelancehub` in pgA
 ## Branch / last commit
 
 - Branch: `feature`. All slices are committed here (one or more commits per slice, no per-slice branches). `main` is untouched.
-- Last commit: Slice 1, see `git log -1`.
-- Note: `LICENSE` is deleted in the working tree but not committed. Harshal decides whether to restore it (`git restore LICENSE`).
+- Last commit: `1b1b250 complete basic auth setup and UI` (Slice 2).
+- GitHub: `origin/feature` is still at `c6bbbe4`. Slices 1 and 2 aren't pushed yet; push when Harshal asks.
