@@ -1,23 +1,14 @@
 import {
-  CheckoutElementsProvider,
-  PaymentElement,
-  useCheckoutElements,
-} from '@stripe/react-stripe-js/checkout';
-import { loadStripe, type Appearance } from '@stripe/stripe-js';
-import {
   ArrowLeftIcon,
   CheckIcon,
   HourglassIcon,
-  Loader2Icon,
-  LockIcon,
   MapPinIcon,
   MessageSquareIcon,
   ShieldCheckIcon,
   UserIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { useTheme } from 'next-themes';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { getInitials } from '@/components/shared';
@@ -31,6 +22,7 @@ import { formatDeliveryDays } from '@/features/bids/bidsApi';
 import { formatCents, JOB_CATEGORIES } from '@/features/jobs/jobsApi';
 import type { ApiError } from '@/lib/axios';
 import { cn, getCloudinaryThumbnail } from '@/lib/utils';
+import FundEscrowCard from './FundEscrowCard';
 import {
   CONTRACT_STATUSES,
   formatDate,
@@ -38,27 +30,9 @@ import {
   isOverdue,
   useGetContractQuery,
   useRefreshPaymentMutation,
-  useStartCheckoutMutation,
   type Contract,
   type ContractStatus,
 } from './contractsApi';
-
-const publishableKey: string = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? '';
-
-/**
- * Stripe.js, loaded once, and only with a test key (test mode only, D-004). Importing
- * @stripe/stripe-js also loads Stripe's script on every page: Stripe uses it to spot fraud.
- */
-const stripePromise = publishableKey.startsWith('pk_test_') ? loadStripe(publishableKey) : null;
-
-/** Stripe's payment form in our colours: light or dark like the app, emerald accents. */
-function getStripeAppearance(theme: string | undefined): Appearance {
-  const isDark = theme === 'dark';
-  return {
-    theme: isDark ? 'night' : 'stripe',
-    variables: { colorPrimary: isDark ? '#10b981' : '#059669', borderRadius: '8px' },
-  };
-}
 
 const TRACKER_STEPS = ['Hired', 'Funded', 'In progress', 'Delivered', 'Released'];
 
@@ -140,127 +114,6 @@ function SummaryRow({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-/**
- * The Stripe payment form (Payment Element). Card details go from Stripe's form straight to
- * Stripe: our app and our backend never see them. After paying we ask our backend to check.
- */
-function PaymentForm({
-  contractId,
-  onProcessing,
-}: {
-  contractId: string;
-  onProcessing: () => void;
-}) {
-  const checkoutState = useCheckoutElements();
-  const [refreshPayment] = useRefreshPaymentMutation();
-  const [isPaying, setIsPaying] = useState(false);
-
-  if (checkoutState.type === 'loading') {
-    return (
-      <div className="flex h-32 items-center justify-center">
-        <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-  if (checkoutState.type === 'error') {
-    return <p className="text-sm text-destructive">{checkoutState.error.message}</p>;
-  }
-  const { checkout } = checkoutState;
-
-  const pay = async () => {
-    setIsPaying(true);
-    // Only payment methods that need another page (e.g. a bank) leave our site.
-    const result = await checkout.confirm({ redirect: 'if_required' });
-    if (result.type === 'error') {
-      toast.error(result.error.message); // e.g. a declined card: the form stays, try another
-      setIsPaying(false);
-      return;
-    }
-    try {
-      const contract = await refreshPayment(contractId).unwrap();
-      if (contract.status === 'AWAITING_FUNDING') {
-        toast.info('Your payment is processing. The contract starts when Stripe confirms it.');
-        onProcessing();
-      } else {
-        toast.success('Escrow funded. The work can start.');
-      }
-    } catch (error) {
-      // The webhook still funds the contract: reloading the page shows it.
-      toast.error((error as ApiError).message);
-    }
-    setIsPaying(false);
-  };
-
-  return (
-    <div className="space-y-4">
-      <PaymentElement />
-      <Button className="w-full" onClick={pay} disabled={!checkout.canConfirm || isPaying}>
-        <LockIcon /> {isPaying ? 'Paying…' : `Pay ${checkout.total.total.amount}`}
-      </Button>
-    </div>
-  );
-}
-
-/** Employer, before funding: the price, then "Fund escrow" opens Stripe's payment form. */
-function FundEscrowCard({ contract }: { contract: Contract }) {
-  const [startCheckout, { isLoading }] = useStartCheckoutMutation();
-  const [clientSecret, setClientSecret] = useState<string | null>(null);
-  const { resolvedTheme } = useTheme();
-  const checkoutOptions = useMemo(
-    () => ({
-      clientSecret: clientSecret ?? '',
-      elementsOptions: { appearance: getStripeAppearance(resolvedTheme) },
-    }),
-    [clientSecret, resolvedTheme],
-  );
-
-  const openPaymentForm = async () => {
-    try {
-      setClientSecret(await startCheckout(contract.id).unwrap());
-    } catch (error) {
-      toast.error((error as ApiError).message); // 409 "already paid" also refetches the page
-    }
-  };
-
-  return (
-    <Card className="border-primary/40">
-      <CardContent className="space-y-4 pt-6">
-        <div className="flex items-start gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <ShieldCheckIcon className="size-5" />
-          </div>
-          <div className="space-y-1">
-            <p className="font-medium">Fund escrow to start the work</p>
-            <p className="text-sm text-muted-foreground">
-              You pay {formatCents(contract.priceCents)} now. We hold it until you approve the work,
-              then the freelancer gets paid.
-            </p>
-          </div>
-        </div>
-
-        {!stripePromise ? (
-          <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
-            Payments aren’t set up yet: add a Stripe test publishable key
-            (VITE_STRIPE_PUBLISHABLE_KEY=pk_test_…) to frontend/.env.local and restart the app.
-          </p>
-        ) : clientSecret ? (
-          <CheckoutElementsProvider stripe={stripePromise} options={checkoutOptions}>
-            <PaymentForm contractId={contract.id} onProcessing={() => setClientSecret(null)} />
-          </CheckoutElementsProvider>
-        ) : (
-          <Button className="w-full" onClick={openPaymentForm} disabled={isLoading}>
-            <LockIcon /> {isLoading ? 'Opening payment…' : 'Fund escrow'}
-          </Button>
-        )}
-
-        <p className="text-xs text-muted-foreground">
-          Test mode: no real money moves. Use card 4242 4242 4242 4242, any future date and any CVC.
-        </p>
-      </CardContent>
-    </Card>
-  );
-}
-
 /** A small card that says what happens next. */
 function InfoCard({ icon: Icon, title, text }: { icon: LucideIcon; title: string; text: string }) {
   return (
@@ -284,6 +137,7 @@ function NextStep({ contract, isEmployer }: { contract: Contract; isEmployer: bo
   const due = contract.dueAt ? formatDate(contract.dueAt) : '';
 
   if (contract.status === 'AWAITING_FUNDING') {
+    // Employer: payment step 1, the "Fund escrow" card. The whole flow is in FundEscrowCard.tsx.
     return isEmployer ? (
       <FundEscrowCard contract={contract} />
     ) : (
@@ -357,17 +211,23 @@ function OtherPartyCard({ contract, isEmployer }: { contract: Contract; isEmploy
   );
 }
 
-/** One contract (/contracts/:id), for its employer and its freelancer only. */
+/**
+ * One contract (/contracts/:id), for its employer and its freelancer only.
+ * Paying into escrow (who calls whom): see the comment at the top of FundEscrowCard.tsx.
+ */
 export default function ContractDetailPage() {
   const { id = '' } = useParams();
   const { data: user } = useGetMeQuery();
+  // Fetches again by itself when refreshPayment invalidates the 'Contract' tag (payment step 6):
+  // that's how the page switches to "Escrow funded" after paying.
   const { data: contract, isLoading, isError } = useGetContractQuery(id);
   const [searchParams, setSearchParams] = useSearchParams();
   const [refreshPayment] = useRefreshPaymentMutation();
   const handledReturn = useRef(false); // React dev mode runs effects twice
 
   // Payment methods that need another page (e.g. a bank) come back with ?payment=return.
-  // Coming back isn't proof of payment: the backend asks Stripe.
+  // Coming back isn't proof of payment: the backend asks Stripe (the same refreshPayment as
+  // payment step 5 in FundEscrowCard.tsx).
   const paymentParam = searchParams.get('payment');
   useEffect(() => {
     if (paymentParam !== 'return' || handledReturn.current) return;

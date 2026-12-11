@@ -2,11 +2,11 @@
 
 ## Where we are
 
-Slices 1 to 4 are **done, committed and pushed** on `feature` (Slice 4 = `c810cbd`: Stripe Connect onboarding with the webhook base, and bids with bidder profiles, D-015). **Slice 5 (hire → contract → fund escrow, D-016) is built and tested, and not committed yet:** Claude's API end-to-end run, Harshal's happy path in the browser, then Claude's browser run of the other paths while Harshal watched (all 2026-12-11). Harshal's test found a bug in our documented `stripe listen` command (fixed in the docs). Next: Harshal re-checks the webhook with the fixed command, then the commit (see "In progress").
+Slices 1 to 5 are **done, committed and pushed** on `feature` (Slice 5 = `30a4cd4`: hire → contract → fund escrow with the Stripe Payment Element, D-016). After Slice 5, Harshal chose to move the escrow payment form into its own file, with "who calls whom" comments (D-017): **done and checked, not committed yet**. Next: commit that move, Harshal's webhook re-check, the Slice 4–5 quiz, then Slice 6 planning (see "In progress").
 
 ## Done
 
-- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11). Decisions D-001 to D-016 → `docs/decisions.md`.
+- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11). Decisions D-001 to D-017 → `docs/decisions.md`.
 - **Slice 1 (done, tested by Harshal, 2026-12-09):**
   - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
   - Frontend: Vite + React 19 + Tailwind 4, `/api` proxy to the backend. (The status page was removed in Slice 2; `GET /api/health` stays.)
@@ -18,18 +18,17 @@ Slices 1 to 4 are **done, committed and pushed** on `feature` (Slice 4 = `c810cb
 - **Slice 4 (done, committed as `c810cbd`, 2026-12-11):** Stripe Connect onboarding + webhook base, bids + bidder profiles (D-015). Backend 90 tests. Details under "Next up".
   - Found out while testing: Stripe accepts a US connected account with only the `transfers` capability (no `card_payments`). The platform sandbox is a US account in USD (checked with the API on 2026-12-11).
   - The webhook's 400s are fixed: the Stripe CLI now runs with the sandbox key, and `STRIPE_WEBHOOK_SECRET` is the secret that this `stripe listen` prints. One onboarding then gave 6 `account.updated` events, all `[200]`, and 6 rows in `processed_stripe_events` (correct, see "Known bugs").
-- **Slice 5 (built and tested 2026-12-11, not committed):** hire → contract → fund escrow with the Stripe Payment Element (D-016). Backend 123 tests, a live end-to-end run with real Stripe test payments, and a browser run (the happy path by Harshal, the other paths by Claude). Details under "Next up".
+- **Slice 5 (done, committed as `30a4cd4`, 2026-12-11):** hire → contract → fund escrow with the Stripe Payment Element (D-016). Backend 123 tests, a live end-to-end run with real Stripe test payments, and a browser run (the happy path by Harshal, the other paths by Claude). Details under "Next up".
+- **After Slice 5 (2026-12-11, not committed):** the Fund escrow card and Stripe's payment form moved into `features/contracts/FundEscrowCard.tsx`, with flow comments (D-017). No behaviour change.
 - Design plan for all pages → `docs/design.md`.
 
 ## In progress (exact next step)
 
-**Slice 5 is built and tested, not committed (2026-12-11).** Harshal chose: the Payment Element backed by a Checkout Session, ACTIVE through the re-check + the webhook, and a payments row only when money moved (D-016). Parts A and B were built in one go, as asked.
+**The payment-form move (D-017) is done and checked, not committed (2026-12-11).** `ContractDetailPage.tsx` (509 → 369 lines) now imports the new `FundEscrowCard.tsx` (190 lines: the Stripe setup, `PaymentForm`, `FundEscrowCard`). The comment at the top of `FundEscrowCard.tsx` lists the payment flow in 6 steps. `ContractDetailPage.tsx` and `contractsApi.ts` have short pointers to it. Checks: see "Slice 5 → Checked after the move".
 
-1. Done: the publishable key is in `frontend/.env` (git-ignored like `.env.local`; Vite reads both).
-2. Done: the browser checklist. Harshal ran the happy path; Claude ran the other paths in Chrome (see "Slice 5 → Checked in the browser by Claude").
-3. Re-check the webhook in your own terminals: stop the old listener (Ctrl+C), start it again with the **quoted** command from the README, then fund "[Browser test] Two bids: hire one, the other is not selected" as `employer@` (left Awaiting funding on purpose). The listener must show `checkout.session.completed` → `[200]`.
-4. Commit: the Slice 4 docs update and Slice 5 (one or two commits).
-5. Quiz on Slices 4 and 5 (3-5 questions), then Slice 6 planning (Socket.IO is a new library, so options first).
+1. Read the flow comment at the top of `FundEscrowCard.tsx`, then commit the move on its own (for example "Move the escrow payment form into its own file").
+2. Re-check the webhook in your own terminals: start the listener with the **quoted** command from the README (stop an old one with Ctrl+C first), then fund "[Browser test] Two bids: hire one, the other is not selected" as `employer@` (left Awaiting funding on purpose). The listener must show `checkout.session.completed` → `[200]`.
+3. Quiz on Slices 4 and 5 (3-5 questions), then Slice 6 planning (Socket.IO is a new library, so options first).
 
 Still open from Slice 4: the webhook event-order choice (see "Known bugs").
 
@@ -137,7 +136,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - The Stripe CLI's saved login is another account ("project", 403 "Permission denied"). So `stripe listen` runs with the sandbox key, and `.env` holds the secret that this window prints.
   - Not tried: whether `stripe events resend` reaches `stripe listen` for Connect events. The Jest duplicate test covers that logic.
 
-### Slice 5: Hire → contract → fund escrow (D-016) ✅ built and tested (API + browser), not committed
+### Slice 5: Hire → contract → fund escrow (D-016) ✅ done (`30a4cd4`)
 
 - **Goal:**
   - The employer hires one bidder. A contract is created as `AWAITING_FUNDING` (a copy of price and delivery days, and the 10% freelancer fee saved at hire). The other bids become "Not selected" and the job `IN_PROGRESS`, all in one DB transaction that can't double-hire.
@@ -151,6 +150,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 - **Files:**
   - Backend: `prisma/schema.prisma` + migration `contracts` (`Contract`, `Payment`, 3 enums), `config/env.ts` (`PLATFORM_FEE_PERCENT`), `.env.example` (now documents the Stripe keys, `FRONTEND_URL` and the fee), `contract.routes` / `contract.controller` / `contract.service` / `contract.validator`, `routes/index.ts`, `stripe.service.ts` (checkout events, `applyEventOnce`), `bid.service.ts` (conditional withdraw, contract id on bids), `job.service.ts` (contract id on jobs), `tests/contract.test.ts` (new, 33 tests), `tests/bid.test.ts` (withdraw).
   - Frontend: `features/contracts/contractsApi.ts`, `ContractListPage.tsx`, `ContractDetailPage.tsx` (escrow tracker, Fund escrow card, payment form), `features/bids/JobBidsPage.tsx` (Hire dialog), `MyBidsPage.tsx` + `bidsApi.ts` (Open contract), `features/jobs/JobDetailPage.tsx` + `jobsApi.ts` (View contract), `app/api.ts` (`'Contract'` tag), `app/router.tsx`, `components/AppLayout.tsx` (Contracts link), `features/landing/LandingPage.tsx` (fees + the FAQ cost answer), `.env.example` (publishable key). New libraries: `@stripe/stripe-js` 10 and `@stripe/react-stripe-js` 8.
+  - After the commit (D-017): the Stripe setup, `PaymentForm` and `FundEscrowCard` moved from `ContractDetailPage.tsx` into the new `features/contracts/FundEscrowCard.tsx`.
 - **Checked by Claude (2026-12-11):**
   - Backend: 123 tests pass (was 90), build and typecheck pass. Frontend: build passes, lint has no new warnings, format done.
   - Live end-to-end, with the real API, database and **Stripe test payments** (a script in Claude's temp folder, not in the repo): every check passed.
@@ -173,7 +173,17 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - Two bids (`freelancer3@` $320, Asha $290) → hire Asha → Asha first with "Hired" + View contract, the other "Not selected" with no Hire button. `freelancer3@` sees it under My bids → Not selected.
   - Stripe's test-mode panel (the "stripe" button, bottom right, test mode only) shows an HTTP warning (fine on localhost; live needs HTTPS) and a tip to use Stripe's embedded form instead (we chose the Payment Element on purpose, D-016).
   - Stripe's optional "Save my information" box is **Link**: typing a phone number there creates a Link account. Leave it empty when testing.
-- **How I test (browser):** do step 1 of "In progress" first, and run all 3 terminals (backend, frontend, `stripe listen` with the 3 events from the README).
+- **Checked after the move (D-017, 2026-12-11):**
+  - Build passes. Lint has no new warnings. Prettier is clean.
+  - A diff with the comments removed shows only the move, the imports and `export default`.
+  - Browser (Claude in Chrome), `employer3@` on "[E2E] Slice 5 job C":
+    - the page loads; Fund escrow → Stripe's form; dark mode restyles it;
+    - a declined card → a toast, still Awaiting funding;
+    - `4242…` → "Escrow funded" → Active, due = funded + 5 days;
+    - the network log showed `refresh-payment`, then the automatic `GET` of the contract (step 6);
+    - Asha's view: "Escrow funded: start the work", "You receive $180".
+  - DB: ACTIVE, one `CHARGE` row ($200). No `stripe listen` was running, so the page's re-check did the funding.
+- **How I test (browser):** put the `pk_test_` key in `frontend/.env` (or `.env.local`) first, and run all 3 terminals (backend, frontend, `stripe listen` with the 3 events from the README).
   1. As `employer3@`: post a job. As `freelancer@` and `freelancer3@`: bid on it.
   2. `employer3@`: My jobs → View bids → **Hire** → the dialog shows what you pay, the fee, what the freelancer receives and the delivery days → Hire and continue → toast → the contract page: amber "Awaiting funding", the tracker at "Funded", the Fund escrow card.
   3. Back on the bids: the hired bid is first with "Hired" + View contract, the other shows "Not selected", and there are no Hire buttons. The job page shows View contract.
@@ -281,8 +291,8 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 - The landing page FAQ "Can a project be cancelled?" still says one side requests and the other accepts. Spec v2 has no cancellation requests (only the freelancer cancels a funded contract). Fix it with Slice 8.
 - The Contracts tabs don't show DELIVERED or DISPUTED contracts yet. Slices 7 and 8 decide where they go.
 - A payment that arrives for a contract that is no longer awaiting funding is only **logged** ("refund it") in the backend terminal. Slice 8 automates refunds (D-016). It should not happen: there is only one payable session per contract.
-- **Test data from Claude's E2E run (2026-12-11):** 3 jobs named "[E2E] Slice 5 job A/B/C" by `employer3@`, with bids from `freelancer@` and `freelancer3@`. Contracts A ($450) and B ($300.50) are ACTIVE and paid in the Stripe sandbox; C is AWAITING_FUNDING. Only OPEN jobs can be deleted in the app, so to remove them use Prisma Studio: payments first, then contracts, then the jobs (their bids go with them).
-- **Test data from Claude's webhook check and browser test (2026-12-11), all by `employer@` with `freelancer@` (Asha) hired:** "[E2E] Webhook check 1" and "2" ($250 each) and "[Browser test] Escrow checkout page for a SaaS app" ($480) are ACTIVE and paid. "[Browser test] Two bids: hire one, the other is not selected" ($290) is AWAITING_FUNDING on purpose (step 3 of "In progress"); `freelancer3@`'s bid on it is Not selected. Remove them the same way.
+- **Test data from Claude's E2E run (2026-12-11):** 3 jobs named "[E2E] Slice 5 job A/B/C" by `employer3@`, with bids from `freelancer@` and `freelancer3@`. Contracts A ($450), B ($300.50) and C ($200, paid in Claude's browser check after the D-017 move) are ACTIVE and paid in the Stripe sandbox. Only OPEN jobs can be deleted in the app, so to remove them use Prisma Studio: payments first, then contracts, then the jobs (their bids go with them).
+- **Test data from Claude's webhook check and browser test (2026-12-11), all by `employer@` with `freelancer@` (Asha) hired:** "[E2E] Webhook check 1" and "2" ($250 each) and "[Browser test] Escrow checkout page for a SaaS app" ($480) are ACTIVE and paid. "[Browser test] Two bids: hire one, the other is not selected" ($290) is AWAITING_FUNDING on purpose (step 2 of "In progress"); `freelancer3@`'s bid on it is Not selected. Remove them the same way.
 - **The startup log can lie (found 2026-12-11, not fixed yet):** `server.ts` prints "Server listening…" inside the `listen` callback, but Express 5 also calls that callback when listening **fails**, with the error (checked in Express 5.3.0's code and by a test). On a busy port, for example a second `npm run dev`, it prints "listening" and then exits quietly with code 0. Fix: in the callback, if there is an error, print it and exit with code 1. A separate small bug fix (waits for Harshal's go).
 - **Small UX points from the browser test (2026-12-11), not fixed:**
   - The Contracts page always opens on "Awaiting funding", even when that tab is empty and there are Active contracts. Idea: open the first tab that has contracts, or show a count on each tab.
@@ -307,5 +317,5 @@ See README "Getting started". Short version: create the DB `freelancehub` in pgA
 ## Branch / last commit
 
 - Branch: `feature`. All slices are committed here (one or more commits per slice, no per-slice branches). `main` is untouched.
-- Last commit: `c810cbd Add the bids and onboarding flow of stripe` (Slice 4). Not committed yet: the docs update with Slice 4's results, and all of Slice 5.
-- GitHub: `origin/feature` is at `c810cbd` (pushed).
+- Last commit: `30a4cd4 complete stripe escrow funding` (Slice 5 and the docs). Not committed yet: the D-017 move (`FundEscrowCard.tsx`, flow comments).
+- GitHub: `origin/feature` is at `30a4cd4` (pushed).

@@ -76,11 +76,14 @@ export const contractsApi = baseApi.injectEndpoints({
       transformResponse: (response: { contracts: Contract[] }) => response.contracts,
       providesTags: ['Contract'],
     }),
+    // The contract page (ContractDetailPage). A mutation that invalidates 'Contract' (e.g.
+    // refreshPayment after paying) makes it fetch again, so the page shows the new status.
     getContract: build.query<Contract, string>({
       query: (id) => ({ url: `/contracts/${id}` }),
       transformResponse: (response: { contract: Contract }) => response.contract,
       providesTags: (_result, _error, id) => [{ type: 'Contract', id }],
     }),
+    // Payment step 2 (see FundEscrowCard.tsx): FundEscrowCard's openPaymentForm calls it.
     // The client secret of the Stripe Checkout Session behind the Payment Element.
     // A 409 can mean "already paid", so the contract refetches.
     startCheckout: build.mutation<string, string>({
@@ -88,11 +91,13 @@ export const contractsApi = baseApi.injectEndpoints({
       transformResponse: (response: { clientSecret: string }) => response.clientSecret,
       invalidatesTags: (_result, error) => (error ? ['Contract'] : []),
     }),
-    // After paying: the backend asks Stripe (coming back isn't proof) and returns the contract.
+    // Payment step 5 (see FundEscrowCard.tsx): PaymentForm's pay calls it after paying, and
+    // ContractDetailPage on ?payment=return. The backend asks Stripe (coming back isn't proof)
+    // and returns the contract.
     refreshPayment: build.mutation<Contract, string>({
       query: (id) => ({ url: `/contracts/${id}/refresh-payment`, method: 'POST' }),
       transformResponse: (response: { contract: Contract }) => response.contract,
-      invalidatesTags: ['Contract'],
+      invalidatesTags: ['Contract'], // payment step 6: getContract fetches the new status
     }),
   }),
 });

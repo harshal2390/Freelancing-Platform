@@ -218,3 +218,12 @@
 - Why: The Payment Element keeps the employer on our page while card details still go only to Stripe. One idempotent fund function with a conditional update means the webhook and the page can both run it, even at once, and money is recorded once. A transaction with conditional updates stops double hires without extra locks or tables.
 - Tradeoff I accept: two more frontend libraries and a publishable key to manage. We hold the money in the platform's balance (D-004), so Slice 8 must refund any payment that arrives for a contract that can't use it. Test charges land in Stripe's pending balance, which Slice 7's transfers must plan for.
 - Revisit if: Stripe changes the Checkout Sessions + Elements API again (it was renamed from `ui_mode: 'custom'` to `'elements'`), or we need saved cards or partial payments.
+
+## D-017: The escrow payment form in its own file (2026-12-11)
+
+- Problem: `ContractDetailPage.tsx` had grown to 509 lines with 10 pieces. Only 3 of them call a server, and the Stripe code sat between display-only pieces, so it was hard to follow who calls whom. Slices 7 and 8 add more action cards to this page.
+- Options: (A) keep one file, as our rule says (page sections stay in the page, D-010); (B) move the payment part to its own file; (C) one file per component (6 new files, so following one click means jumping through 4 files).
+- Chosen by Harshal: **B.** `features/contracts/FundEscrowCard.tsx` holds the Stripe setup (`stripePromise`, `getStripeAppearance`), `PaymentForm` and `FundEscrowCard` (the default export). `ContractDetailPage.tsx` keeps the loading, the layout and the display-only pieces. A comment at the top of `FundEscrowCard.tsx` lists the payment flow in 6 steps (who calls whom across `ContractDetailPage.tsx`, `FundEscrowCard.tsx` and `contractsApi.ts`), and the other two files point to it.
+- Why: all of the browser's Stripe code is in one file and the page file has none, so each file is easier to read and the payment flow has one place to start from.
+- Tradeoff I accept: an exception to "extract only when reused" (CLAUDE.md, D-010): the card is used in one place only.
+- Revisit if: Slice 7 adds the deliver and release cards. Decide then whether they follow the same pattern.
