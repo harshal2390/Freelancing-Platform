@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import authRoutes from './auth.routes';
 import bidRoutes from './bid.routes';
+import contractRoutes from './contract.routes';
 import jobRoutes from './job.routes';
 import stripeRoutes from './stripe.routes';
 import uploadRoutes from './upload.routes';
@@ -25,5 +26,6 @@ router.use('/jobs', jobRoutes);
 router.use('/uploads', uploadRoutes);
 router.use('/stripe', stripeRoutes);
 router.use('/bids', bidRoutes);
+router.use('/contracts', contractRoutes);
 
 export default router;

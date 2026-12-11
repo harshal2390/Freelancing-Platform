@@ -83,6 +83,7 @@ export interface Job {
     employerProfile: { companyName: string | null; location: string } | null;
   };
   _count: { bids: number }; // bids that aren't withdrawn (Slice 4)
+  contract: { id: string } | null; // set once someone is hired (Slice 5)
 }
 
 export interface JobPage {

@@ -3,7 +3,10 @@ import { prisma } from '../lib/prisma';
 import { ApiError } from '../utils/ApiError';
 import type { BidInput, JobBidsQuery, MyBidsQuery } from '../validators/bid.validator';
 
-/** A freelancer's own bids show a small part of the job and its employer. */
+/**
+ * A freelancer's own bids show a small part of the job and its employer,
+ * and the contract id once the bid is accepted ("Open contract").
+ */
 const withJobSummary = {
   job: {
     select: {
@@ -13,9 +16,13 @@ const withJobSummary = {
       employer: { select: { fullName: true, employerProfile: { select: { companyName: true } } } },
     },
   },
+  contract: { select: { id: true } },
 } satisfies Prisma.BidInclude;
 
-/** On a bid card the employer sees public bidder fields only (never the email or Stripe). */
+/**
+ * On a bid card the employer sees public bidder fields only (never the email or Stripe),
+ * and the contract id on the hired bid ("View contract").
+ */
 const withBidderSummary = {
   freelancer: {
     select: {
@@ -25,6 +32,7 @@ const withBidderSummary = {
       freelancerProfile: { select: { location: true, skills: true } },
     },
   },
+  contract: { select: { id: true } },
 } satisfies Prisma.BidInclude;
 
 /** A bidder's public profile page (spec §3.2): no email, nothing about Stripe. */
@@ -128,20 +136,20 @@ export async function getBidderProfile(
   return freelancer;
 }
 
-/** Withdraw your own bid: only while it is PENDING and the job is OPEN. No re-bid afterwards. */
+/**
+ * Withdraw your own bid: only while it is PENDING and the job is OPEN. No re-bid afterwards.
+ * One conditional update (not check-then-write), so a withdraw and a hire at the same
+ * moment can't both win (D-016): if the bid or job changed first, 0 rows change → 409.
+ */
 export async function withdrawBid(bidId: string, freelancerId: string): Promise<BidWithJob> {
-  const bid = await prisma.bid.findUnique({
-    where: { id: bidId },
-    include: { job: { select: { status: true } } },
-  });
+  const bid = await prisma.bid.findUnique({ where: { id: bidId } });
   if (!bid || bid.freelancerId !== freelancerId) throw new ApiError(404, 'Bid not found');
-  if (bid.status !== 'PENDING' || bid.job.status !== 'OPEN') {
-    throw new ApiError(409, 'Only pending bids on open jobs can be withdrawn');
-  }
 
-  return prisma.bid.update({
-    where: { id: bidId },
+  const { count } = await prisma.bid.updateMany({
+    where: { id: bidId, status: 'PENDING', job: { status: 'OPEN' } },
     data: { status: 'WITHDRAWN' },
-    include: withJobSummary,
   });
+  if (count === 0) throw new ApiError(409, 'Only pending bids on open jobs can be withdrawn');
+
+  return prisma.bid.findUniqueOrThrow({ where: { id: bidId }, include: withJobSummary });
 }

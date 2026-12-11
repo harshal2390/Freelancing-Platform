@@ -33,6 +33,7 @@ interface BidFields {
   coverMessage: string;
   status: BidStatus;
   createdAt: string;
+  contract: { id: string } | null; // set once this bid is accepted (hired)
 }
 
 /** The freelancer's own bid, with a small part of its job. */

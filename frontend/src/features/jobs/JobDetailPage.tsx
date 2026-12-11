@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   CircleCheckIcon,
   CircleIcon,
+  FileTextIcon,
   MapPinIcon,
   PencilIcon,
   SendIcon,
@@ -401,7 +402,14 @@ export default function JobDetailPage() {
               </div>
               {isOwner ? (
                 <>
-                  <Button asChild className="w-full">
+                  {job.contract && (
+                    <Button asChild className="w-full">
+                      <Link to={`/contracts/${job.contract.id}`}>
+                        <FileTextIcon /> View contract
+                      </Link>
+                    </Button>
+                  )}
+                  <Button asChild className="w-full" variant={job.contract ? 'outline' : 'default'}>
                     <Link to={`/jobs/${job.id}/bids`}>
                       <UsersIcon /> View bids ({job._count.bids})
                     </Link>

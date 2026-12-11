@@ -34,10 +34,12 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
-  freelancerProfile FreelancerProfile?
-  employerProfile   EmployerProfile?
-  jobs              Job[]
-  bids              Bid[] // as a freelancer
+  freelancerProfile   FreelancerProfile?
+  employerProfile     EmployerProfile?
+  jobs                Job[]
+  bids                Bid[] // as a freelancer
+  employerContracts   Contract[]         @relation("EmployerContracts")
+  freelancerContracts Contract[]         @relation("FreelancerContracts")
 
   @@map("users")
 }
@@ -109,8 +111,9 @@ model Job {
   createdAt   DateTime    @default(now()) @map("created_at")
   updatedAt   DateTime    @updatedAt @map("updated_at")
 
-  employer User  @relation(fields: [employerId], references: [id])
+  employer User      @relation(fields: [employerId], references: [id])
   bids     Bid[]
+  contract Contract? // set when the employer hires (Slice 5)
 
   @@index([status, createdAt])
   @@index([employerId])
@@ -150,10 +153,80 @@ model Bid {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  job        Job  @relation(fields: [jobId], references: [id], onDelete: Cascade) // deleting a job deletes its bids
-  freelancer User @relation(fields: [freelancerId], references: [id])
+  job        Job       @relation(fields: [jobId], references: [id], onDelete: Cascade) // deleting a job deletes its bids
+  freelancer User      @relation(fields: [freelancerId], references: [id])
+  contract   Contract? // the accepted bid's contract
 
   @@unique([jobId, freelancerId]) // one bid per freelancer per job, even after a withdraw
   @@index([freelancerId]) // "My bids"
   @@map("bids")
+}
+
+// ---------- Slice 5: contracts and escrow funding (D-016) ----------
+
+/// Spec §3.5. Slice 5 uses AWAITING_FUNDING and ACTIVE; the others come with later slices.
+enum ContractStatus {
+  AWAITING_FUNDING
+  ACTIVE
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum PaymentType {
+  CHARGE // the employer's payment into escrow (Slice 5)
+  TRANSFER // escrow → the freelancer's Stripe account (Slice 7)
+  REFUND // escrow → back to the employer (Slice 8)
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+/// Created when the employer accepts a bid. Keeps its own copy of the deal (price, fee, days).
+model Contract {
+  id                 String         @id @default(uuid()) @db.Uuid
+  jobId              String         @unique @map("job_id") @db.Uuid // one hire per job
+  bidId              String         @unique @map("bid_id") @db.Uuid
+  employerId         String         @map("employer_id") @db.Uuid
+  freelancerId       String         @map("freelancer_id") @db.Uuid
+  priceCents         Int            @map("price_cents") // what the employer pays into escrow
+  freelancerFeeCents Int            @map("freelancer_fee_cents") // our fee, saved at hire (spec §3.7)
+  deliveryDays       Int            @map("delivery_days")
+  status             ContractStatus @default(AWAITING_FUNDING)
+  // The latest Stripe Checkout Session ("cs_..."), reused while open. Never sent to the browser.
+  checkoutSessionId  String?        @map("checkout_session_id")
+  fundedAt           DateTime?      @map("funded_at")
+  dueAt              DateTime?      @map("due_at") // fundedAt + deliveryDays (shown only)
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  job        Job       @relation(fields: [jobId], references: [id])
+  bid        Bid       @relation(fields: [bidId], references: [id])
+  employer   User      @relation("EmployerContracts", fields: [employerId], references: [id])
+  freelancer User      @relation("FreelancerContracts", fields: [freelancerId], references: [id])
+  payments   Payment[]
+
+  @@index([employerId])
+  @@index([freelancerId])
+  @@map("contracts")
+}
+
+/// A row only when Stripe confirms money moved (D-016). Slice 5 writes the CHARGE.
+model Payment {
+  id          String        @id @default(uuid()) @db.Uuid
+  contractId  String        @map("contract_id") @db.Uuid
+  type        PaymentType
+  status      PaymentStatus
+  amountCents Int           @map("amount_cents")
+  stripeId    String        @unique @map("stripe_id") // "pi_..." for a charge: the same payment can't be saved twice
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  contract Contract @relation(fields: [contractId], references: [id])
+
+  @@index([contractId])
+  @@map("payments")
 }

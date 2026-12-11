@@ -1,0 +1,35 @@
+import type { Request, Response } from 'express';
+import {
+  getContractForParty,
+  hireFreelancer,
+  listMyContracts,
+  refreshContractPayment,
+  startContractCheckout,
+} from '../services/contract.service';
+
+// `:id` is checked by validateIdParam, and query strings by validateQuery (res.locals.query).
+
+/** POST /api/contracts (employer: hire from a bid) */
+export async function postContract(req: Request, res: Response): Promise<void> {
+  res.status(201).json({ contract: await hireFreelancer(req.user!.id, req.body) });
+}
+
+/** GET /api/contracts?status= (employer or freelancer: own contracts) */
+export async function showMyContracts(req: Request, res: Response): Promise<void> {
+  res.json({ contracts: await listMyContracts(req.user!, res.locals.query) });
+}
+
+/** GET /api/contracts/:id (its employer or freelancer) */
+export async function showContract(req: Request, res: Response): Promise<void> {
+  res.json({ contract: await getContractForParty(req.params.id as string, req.user!) });
+}
+
+/** POST /api/contracts/:id/checkout (employer: start paying into escrow) */
+export async function postCheckout(req: Request, res: Response): Promise<void> {
+  res.json(await startContractCheckout(req.params.id as string, req.user!.id));
+}
+
+/** POST /api/contracts/:id/refresh-payment (employer: check the payment with Stripe) */
+export async function postRefreshPayment(req: Request, res: Response): Promise<void> {
+  res.json({ contract: await refreshContractPayment(req.params.id as string, req.user!.id) });
+}

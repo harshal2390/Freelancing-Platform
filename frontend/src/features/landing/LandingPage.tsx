@@ -163,7 +163,7 @@ const FAQS = [
   },
   {
     q: 'How much does it cost?',
-    a: 'Joining is free. A small platform fee is charged when a contract is created, and the exact amount is always shown to both sides before anyone commits.',
+    a: 'Joining is free, and employers pay only the project price. Freelancers pay a 10% fee, taken from the price when the payment is released. Both sides see the exact amounts before anyone commits.',
   },
   {
     q: 'Is real money involved?',
@@ -571,9 +571,8 @@ function Features() {
 function Fees() {
   const rows = [
     { label: 'Project price', value: '$1,000.00' },
-    { label: 'Employer fee (example 5%)', value: '+ $50.00', muted: true },
-    { label: 'Employer pays into escrow', value: '$1,050.00', strong: true },
-    { label: 'Freelancer fee (example 10%)', value: '− $100.00', muted: true },
+    { label: 'Employer pays into escrow', value: '$1,000.00', strong: true },
+    { label: 'Freelancer fee (10%)', value: '− $100.00', muted: true },
     { label: 'Freelancer receives', value: '$900.00', strong: true, accent: true },
   ];
 
@@ -588,8 +587,9 @@ function Fees() {
           Free to join. Pay only when you hire.
         </h2>
         <p className="mt-4 text-lg text-muted-foreground">
-          No subscriptions and no listing fees. A small commission is set when a contract is
-          created, and both sides see the exact numbers before anyone commits.
+          No subscriptions and no listing fees. Employers pay the project price, nothing more.
+          Freelancers pay a 10% fee from the price, and both sides see the exact numbers before
+          anyone commits.
         </p>
         <ul className="mt-8 space-y-3">
           {[
@@ -608,7 +608,7 @@ function Fees() {
         <div className="flex items-center justify-between">
           <p className="font-semibold">Example breakdown</p>
           <Badge variant="secondary" className="font-normal">
-            Illustrative rates
+            No employer fee
           </Badge>
         </div>
         <dl className="mt-6 divide-y">

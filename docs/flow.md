@@ -2,7 +2,7 @@
 
 FreelanceHub is an escrow freelancing platform. Employers post jobs and freelancers bid on them. The employer accepts one bid and pays the full amount up front into escrow (held by Stripe). The freelancer is paid only when the employer approves the work, or 7 days after delivery if the employer doesn't respond.
 
-It is a React single-page app (`frontend/`, port 5173) talking to an Express JSON API (`backend/`, port 4000, under `/api`) backed by PostgreSQL through Prisma. **Built so far:** Slice 1 (setup), Slice 2 (auth + design), Slice 3 (profiles + jobs + Cloudinary images) and Slice 4 (Stripe Connect onboarding + webhook base + bids, not committed yet). Everything else below is marked _planned_.
+It is a React single-page app (`frontend/`, port 5173) talking to an Express JSON API (`backend/`, port 4000, under `/api`) backed by PostgreSQL through Prisma. **Built so far:** Slice 1 (setup), Slice 2 (auth + design), Slice 3 (profiles + jobs + Cloudinary images), Slice 4 (Stripe Connect onboarding + webhook base + bids, `c810cbd`) and Slice 5 (hire → contract → fund escrow with the Payment Element, D-016; not committed yet). Everything else below is marked _planned_.
 
 ## Main modules (name, what it does, depends on)
 
@@ -44,7 +44,12 @@ It is a React single-page app (`frontend/`, port 5173) talking to an Express JSO
 - Backend: `lib/stripe.ts` (the one Stripe client, like `lib/prisma.ts`), `stripe.*` (onboarding link, refresh status, webhook; `app.ts` gives the webhook path the raw body), `bid.*` (place, my bids, bids on a job, bidder profile, withdraw). `job.service` adds the bid count to every job (`_count.bids`, withdrawn bids not counted). `config/env.ts` also needs `STRIPE_SECRET_KEY` (must start with `sk_test_`), `STRIPE_WEBHOOK_SECRET` and `FRONTEND_URL`.
 - Frontend: `features/payouts/` (`PayoutsPage` + `payoutsApi`), `features/bids/` (`bidsApi`, `MyBidsPage` + its exported `WithdrawBidButton`, `JobBidsPage`), `features/profile/FreelancerProfilePage` (bidder profile, reuses the exported `ProfileView`), local `BidCard` + `BidForm` in `JobDetailPage`, the bid count on `JobCard` (My jobs only). The `'Bid'` cache tag: placing or withdrawing a bid refetches every bid list on screen.
 
-**Planned modules:** contracts + escrow funding (5), chat + notifications with Socket.IO (6), delivery + payout + auto-release (7), cancel + disputes (8), admin panel (9), Playwright + books check (10).
+**Built in Slice 5 (D-016):**
+
+- Backend: `contract.*` (hire, my contracts, one contract, checkout, refresh-payment) and the one fund function `fundContractFromSession` in `contract.service`, which the webhook (`stripe.service`) and the re-check both call. `bid.service` withdraws with a conditional update and adds the contract id to bids; `job.service` adds it to jobs. `config/env.ts` reads `PLATFORM_FEE_PERCENT` (default 10).
+- Frontend: `features/contracts/` (`contractsApi`, `ContractListPage`, `ContractDetailPage` with local `EscrowTracker`, `FundEscrowCard` and `PaymentForm`), the Hire dialog (`HireButton`) in `JobBidsPage`, "Open contract" in `MyBidsPage`, "View contract" in `JobDetailPage`, the `'Contract'` cache tag, the Contracts sidebar link, the landing page fees. New libraries: `@stripe/stripe-js` and `@stripe/react-stripe-js`; the publishable key is `VITE_STRIPE_PUBLISHABLE_KEY` (`pk_test_…`) in `frontend/.env.local`.
+
+**Planned modules:** chat + notifications with Socket.IO (6), delivery + payout + auto-release (7), cancel + disputes (8), admin panel (9), Playwright + books check (10).
 
 ## Flow of the main feature(s)
 
@@ -82,17 +87,27 @@ Signup is the same through `registerUser`: it hashes the password and creates th
 1. Stripe → `POST /api/stripe/webhook` (no login). `app.ts` gives this one path the **raw body**.
 2. `stripe.webhooks.constructEvent(rawBody, Stripe-Signature header, STRIPE_WEBHOOK_SECRET)` → 400 if the signature is wrong.
 3. Event types we don't use → 200, nothing stored.
-4. One DB transaction: insert the event id into `processed_stripe_events` → apply it (`account.updated` → update `payoutsReady` where `stripeAccountId` matches). A duplicate fails on the insert (P2002) → skipped, 200. If applying fails, everything rolls back → 500 → Stripe retries later.
-5. Slice 5 adds `payment_intent.succeeded` / `payment_failed` to the same handler.
+4. One DB transaction: insert the event id into `processed_stripe_events` → apply it (`account.updated` → update `payoutsReady` where `stripeAccountId` matches). A duplicate fails on the insert (P2002) → skipped, 200. If applying fails, everything rolls back → 500 → Stripe retries later. One onboarding sends several `account.updated` events (one per change at Stripe, 6 in the test), so it leaves one row per event id: that's expected.
+5. Slice 5: `checkout.session.completed` and `checkout.session.async_payment_succeeded` → `fundContractFromSession` inside the same transaction (see 7). A failed bank payment changes nothing in our DB, so `async_payment_failed` isn't handled yet (Slice 6 notifications).
 
 **6. Bids (built, Slice 4)**
 
 - Freelancer: `POST /api/bids` → 403 unless the profile is complete and payouts are ready → 404 if the job is missing → 409 if it isn't OPEN or they already bid → create (the unique index on job + freelancer catches the race).
 - `GET /api/bids/mine?status=` (freelancer, own bids) · `GET /api/bids?jobId=` (employer, own job only, withdrawn hidden) · `GET /api/bids/bidders/:freelancerId` (employer, 404 unless that freelancer has a not-withdrawn bid on one of their jobs) · `PATCH /api/bids/:id/withdraw` (own PENDING bid on an OPEN job).
 - Job page for a freelancer (`BidCard`): loads all their bids (`/bids/mine`) and looks for this job. Found → "Your bid" + status (+ Withdraw while PENDING). Not found and the profile is incomplete or payouts aren't ready → a checklist with links. Otherwise → the form (price starts at the budget, live "You'll receive" = price − 10%, preview only). The API checks every rule again.
-- Employer: My jobs cards and the job page show the bid count → `/jobs/:id/bids` (cards with price, days, cover message) → "View profile" → `/freelancers/:id`. "Hire" is disabled until Slice 5.
+- Employer: My jobs cards and the job page show the bid count → `/jobs/:id/bids` (cards with price, days, cover message) → "View profile" → `/freelancers/:id`. "Hire" → see 7.
 
-**7. Escrow lifecycle (planned, Slices 5-8)**
+**7. Hire → contract → fund escrow (built, Slice 5, D-016)**
+
+1. `/jobs/:id/bids` → **Hire** (only on a PENDING bid of an OPEN job) → a confirm dialog with the deal (you pay the price, the freelancer's 10% fee, what they receive, delivery days) → `POST /api/contracts { bidId }` (employer).
+2. Backend `hireFreelancer`: the bid must be on your job (404) and PENDING (409). Then **one transaction with conditional updates**: job `OPEN → IN_PROGRESS` (0 rows → 409; this also locks the job row, so a second hire waits and then finds 0 rows), bid `PENDING → ACCEPTED` (0 rows → 409, e.g. just withdrawn), the other pending bids → `REJECTED`, then the contract (`AWAITING_FUNDING`, a copy of price and days, fee = `Math.round(price × 10 / 100)`). The unique `job_id` / `bid_id` on contracts is the last guard (P2002 → 409). The browser goes to `/contracts/:id`.
+3. Employer on the contract page → **Fund escrow** → `POST /api/contracts/:id/checkout` → backend reuses the saved Checkout Session while it's open, or creates one (`ui_mode: 'elements'`, price from our DB, `customer_email`, `client_reference_id` + `transfer_group` = contract id, idempotency key `checkout-<id>-<previous session or "first">`) → `{ clientSecret }`.
+4. Browser: `CheckoutElementsProvider` + `PaymentElement` (Stripe's form in an iframe: card details go only to Stripe) → **Pay $X** → `checkout.confirm({ redirect: 'if_required' })`. A declined card → error toast, the same session stays open for another try.
+5. Paid → the page calls `POST /api/contracts/:id/refresh-payment` → backend retrieves the saved session from Stripe → `fundContractFromSession`. At the same time Stripe sends `checkout.session.completed` → the webhook runs the same function. Only one wins: it updates the contract only `where status = AWAITING_FUNDING` (→ `ACTIVE`, `fundedAt`, `dueAt` = funded + delivery days) and writes one `CHARGE` payment row (`stripe_id` = the `pi_…`, unique). The other sees 0 rows and does nothing.
+6. Payment methods that need another page come back to `/contracts/:id?payment=return` → the page runs the same re-check.
+7. `GET /api/contracts?status=` and `GET /api/contracts/:id` show only your own contracts (employer or freelancer; anyone else → 404). No emails, Stripe ids or session ids in the API.
+
+**8. Escrow lifecycle (Slice 5 built, Slices 6-8 planned)**
 
 1. The employer posts a job. Freelancers with a complete profile and a Stripe account bid.
 2. The employer accepts a bid → a contract is created (`AWAITING_FUNDING`, job `IN_PROGRESS`) → the employer pays the **price** (a Stripe charge to the platform account = the money is held) → the webhook sets `ACTIVE`.
@@ -114,16 +129,18 @@ Spec v2 (D-012) has no "request changes", no split payouts and no cancellation r
 - `jobs`: `employer_id`, `title`, `description`, `category` (enum of 7), `skills` (text[]), `budget_cents` (int), `image_url` (nullable), `status` (`OPEN` | `IN_PROGRESS` | `COMPLETED` | `CANCELLED`), indexes on (`status`, `created_at`) and `employer_id`.
 - Slice 4: `freelancer_profiles.stripe_account_id` (unique, nullable) + `payouts_ready` (set only from Stripe). `processed_stripe_events`: `id` (= Stripe event id, primary key), `type`, `processed_at`.
 - Slice 4: `bids`: `job_id` (→ cascade delete), `freelancer_id`, `price_cents`, `delivery_days`, `cover_message`, `status` (`PENDING` | `ACCEPTED` | `REJECTED` | `WITHDRAWN`), `created_at`, `updated_at`. Unique (`job_id`, `freelancer_id`), index on `freelancer_id`.
+- Slice 5: `contracts`: `job_id` (unique), `bid_id` (unique), `employer_id`, `freelancer_id`, `price_cents`, `freelancer_fee_cents`, `delivery_days`, `status` (`AWAITING_FUNDING` | `ACTIVE` | `DELIVERED` | `COMPLETED` | `CANCELLED` | `DISPUTED`), `checkout_session_id` (backend only), `funded_at`, `due_at`, `created_at`, `updated_at`. Indexes on `employer_id` and `freelancer_id`.
+- Slice 5: `payments`: `contract_id`, `type` (`CHARGE` | `TRANSFER` | `REFUND`), `status` (`PENDING` | `SUCCEEDED` | `FAILED`), `amount_cents`, `stripe_id` (unique), `created_at`. A row only when Stripe confirms money moved (Slice 5 writes the `CHARGE`). Foreign keys to contracts are `RESTRICT`: a job, bid or user with a contract can't be deleted.
 
 Naming: camelCase in code, snake_case in the database (`@map`). Migrations are in `backend/prisma/migrations/`. Test users come from `npm run db:seed`.
 
-**Planned** (key fields are in spec §5; exact columns are fixed in each slice): `contracts` + `payments` (5), `messages` + `notifications` (6), delivery fields on `contracts` (7), `disputes` (8). No attachments table in the MVP.
+**Planned** (key fields are in spec §5; exact columns are fixed in each slice): `messages` + `notifications` (6), delivery fields on `contracts` (7), `disputes` (8). No attachments table in the MVP.
 
 ## External services and how we talk to them
 
 - **PostgreSQL 18** (local, DB `freelancehub`): through Prisma Client only. `DATABASE_URL` is in `backend/.env`.
-- **Stripe Connect** (onboarding + webhook built in Slice 4; payments planned from Slice 5; US test mode, D-004): the backend uses the Stripe Node SDK with the secret key. Freelancers onboard through Stripe-hosted Express onboarding. Payments use separate charges and transfers. Stripe tells us about events through a webhook at `POST /api/stripe/webhook` (signature checked, each event processed once, D-015). Locally the Stripe CLI forwards events: `stripe listen --events account.updated --forward-to localhost:4000/api/stripe/webhook`.
+- **Stripe Connect** (onboarding + webhook built in Slice 4; escrow charges built in Slice 5; transfers and refunds planned; US test mode, D-004): the backend uses the Stripe Node SDK with the secret key. Freelancers onboard through Stripe-hosted Express onboarding. Employers pay through Checkout Sessions with the Payment Element on our contract page (D-016): the browser loads Stripe.js with the **publishable** key (`pk_test_…`), and importing `@stripe/stripe-js` loads Stripe's script on every page (Stripe uses it to spot fraud). Payments use separate charges and transfers (`transfer_group` = contract id). Stripe tells us about events through a webhook at `POST /api/stripe/webhook` (signature checked, each event processed once, D-015). Locally the Stripe CLI forwards events: `stripe listen --events "account.updated,checkout.session.completed,checkout.session.async_payment_succeeded" --forward-to localhost:4000/api/stripe/webhook` (with the sandbox's test key if the CLI is logged in to another account; `STRIPE_WEBHOOK_SECRET` = the secret this window prints).
 - **Socket.IO** (planned, Slice 6): runs inside our own server, for chat and live notifications.
 - **No email service**: no emails at all, and no forgot-password (D-009).
 
-Last checked against code: 2026-12-11 (Slice 4 built, not committed; last commit `775be9e`)
+Last checked against code: 2026-12-11 (Slice 5 built and tested, not committed yet)

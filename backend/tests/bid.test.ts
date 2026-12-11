@@ -10,7 +10,13 @@ jest.mock('../src/lib/prisma', () => ({
     user: { findUnique: jest.fn(), findFirst: jest.fn() },
     freelancerProfile: { findUnique: jest.fn() },
     job: { findUnique: jest.fn() },
-    bid: { findUnique: jest.fn(), create: jest.fn(), findMany: jest.fn(), update: jest.fn() },
+    bid: {
+      findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+      create: jest.fn(),
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
+    },
   },
 }));
 
@@ -236,22 +242,20 @@ describe('GET /api/bids/bidders/:id', () => {
 });
 
 describe('PATCH /api/bids/:id/withdraw', () => {
-  const pendingBid = {
-    id: BID_ID,
-    freelancerId: FREELANCER_ID,
-    status: 'PENDING',
-    job: { status: 'OPEN' },
-  };
+  const pendingBid = { id: BID_ID, freelancerId: FREELANCER_ID, status: 'PENDING' };
 
-  it('withdraws my own pending bid on an open job', async () => {
+  it('withdraws my own pending bid on an open job, in one conditional update', async () => {
     bid.findUnique.mockResolvedValue(pendingBid);
-    bid.update.mockResolvedValue({ ...pendingBid, status: 'WITHDRAWN' });
+    bid.updateMany.mockResolvedValue({ count: 1 });
+    bid.findUniqueOrThrow.mockResolvedValue({ ...pendingBid, status: 'WITHDRAWN' });
     const response = await request(app).patch(`/api/bids/${BID_ID}/withdraw`).set(asFreelancer());
 
     expect(response.status).toBe(200);
-    const { where, data } = bid.update.mock.calls[0][0];
-    expect(where).toEqual({ id: BID_ID });
+    const { where, data } = bid.updateMany.mock.calls[0][0];
+    // The rule is part of the update itself, so a hire at the same moment can't also win.
+    expect(where).toEqual({ id: BID_ID, status: 'PENDING', job: { status: 'OPEN' } });
     expect(data).toEqual({ status: 'WITHDRAWN' });
+    expect(response.body.bid.status).toBe('WITHDRAWN');
   });
 
   it('404 for someone else’s bid', async () => {
@@ -259,18 +263,16 @@ describe('PATCH /api/bids/:id/withdraw', () => {
     const response = await request(app).patch(`/api/bids/${BID_ID}/withdraw`).set(asFreelancer());
 
     expect(response.status).toBe(404);
-    expect(bid.update).not.toHaveBeenCalled();
+    expect(bid.updateMany).not.toHaveBeenCalled();
   });
 
-  it('409 when the bid is not pending, or the job is no longer open', async () => {
-    bid.findUnique.mockResolvedValue({ ...pendingBid, status: 'ACCEPTED' });
-    const accepted = await request(app).patch(`/api/bids/${BID_ID}/withdraw`).set(asFreelancer());
-    expect(accepted.status).toBe(409);
+  it('409 when the bid is no longer pending or the job no longer open (0 rows changed)', async () => {
+    bid.findUnique.mockResolvedValue(pendingBid);
+    bid.updateMany.mockResolvedValue({ count: 0 }); // e.g. the employer hired a moment before
+    const response = await request(app).patch(`/api/bids/${BID_ID}/withdraw`).set(asFreelancer());
 
-    bid.findUnique.mockResolvedValue({ ...pendingBid, job: { status: 'IN_PROGRESS' } });
-    const jobClosed = await request(app).patch(`/api/bids/${BID_ID}/withdraw`).set(asFreelancer());
-    expect(jobClosed.status).toBe(409);
-    expect(bid.update).not.toHaveBeenCalled();
+    expect(response.status).toBe(409);
+    expect(bid.findUniqueOrThrow).not.toHaveBeenCalled();
   });
 
   it('a bid cannot be edited: there is no edit route (404)', async () => {

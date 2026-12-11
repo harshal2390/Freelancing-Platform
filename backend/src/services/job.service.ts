@@ -8,7 +8,8 @@ export const JOBS_PAGE_SIZE = 12; // fills a 3-column grid
 
 /**
  * Every job response includes a small, public part of its employer (never the email),
- * and its bid count for "N bids" (withdrawn bids don't count).
+ * its bid count for "N bids" (withdrawn bids don't count), and its contract id once someone
+ * is hired ("View contract"; only the owner can see jobs that aren't OPEN).
  */
 const withEmployer = {
   employer: {
@@ -20,6 +21,7 @@ const withEmployer = {
     },
   },
   _count: { select: { bids: { where: { status: { not: 'WITHDRAWN' } } } } },
+  contract: { select: { id: true } },
 } satisfies Prisma.JobInclude;
 
 export type JobWithEmployer = Prisma.JobGetPayload<{ include: typeof withEmployer }>;

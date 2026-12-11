@@ -24,6 +24,8 @@ docs/       Spec, decisions, handover, flow
 
 - Node.js 22+
 - PostgreSQL running locally (port 5432)
+- A free [Cloudinary](https://cloudinary.com) account (profile photos and job images)
+- A [Stripe](https://stripe.com) account in **test mode** (a sandbox) with Connect turned on, and the [Stripe CLI](https://docs.stripe.com/cli/install)
 
 ### 1. Create the database
 
@@ -34,11 +36,19 @@ In pgAdmin, create an empty database named `freelancehub`.
 ```bash
 cd backend
 npm install                # also generates the Prisma client
-cp .env.example .env       # then set DATABASE_URL (your Postgres password) and JWT_SECRET
+cp .env.example .env       # then fill it in (see below)
 npx prisma migrate dev     # create the tables
-npm run db:seed            # add test users (see below)
+npm run db:seed            # add test users and jobs (see below)
 npm run dev                # http://localhost:4000
 ```
+
+The backend refuses to start until `backend/.env` has:
+
+- `DATABASE_URL` (your Postgres password) and `JWT_SECRET` (at least 32 characters).
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (Cloudinary → Settings → API Keys).
+- `STRIPE_SECRET_KEY`: a **test** key (`sk_test_...`, Stripe Dashboard → Developers → API keys). Any other key is refused, so no real money can move.
+- `STRIPE_WEBHOOK_SECRET`: the `whsec_...` that `stripe listen` prints (step 4).
+- Optional: `FRONTEND_URL` (default `http://localhost:5173`) and `PLATFORM_FEE_PERCENT` (the freelancer's fee, default `10`).
 
 ### 3. Frontend (in a second terminal)
 
@@ -50,15 +60,32 @@ npm run dev                # http://localhost:5173
 
 Open http://localhost:5173 to see the landing page. Create an account to reach the dashboard.
 
+To pay into escrow, the browser needs Stripe's **publishable** key. Create `frontend/.env.local` with `VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...` (Stripe Dashboard → Developers → API keys, the same sandbox as `STRIPE_SECRET_KEY`), then restart `npm run dev`. Only test keys work. Without it, the contract page shows a "Payments aren't set up yet" note.
+
+### 4. Stripe events (in a third terminal)
+
+Stripe tells the backend about changes (a freelancer finished Stripe onboarding, an employer's escrow payment succeeded) through a webhook. Locally, the Stripe CLI forwards these events:
+
+```bash
+stripe listen --events "account.updated,checkout.session.completed,checkout.session.async_payment_succeeded" --forward-to localhost:4000/api/stripe/webhook
+```
+
+Keep the quotes around the events list: in PowerShell a bare `a,b,c` is a list, so the CLI gets one wrong event name ("isn't a valid event" warning) and forwards nothing.
+
+Put the `whsec_...` it prints into `STRIPE_WEBHOOK_SECRET`, then restart the backend (it reads `.env` only at start). If the CLI answers "Permission denied", it is logged in to a different Stripe account: set `STRIPE_API_KEY` to your `sk_test_...` key in that terminal and run it again.
+
 ### Test users
 
 `npm run db:seed` creates these accounts (password for all: `Password123!`):
 
-| Role       | Email                          |
-| ---------- | ------------------------------ |
-| Employer   | `employer@freelancehub.test`   |
-| Freelancer | `freelancer@freelancehub.test` |
-| Admin      | `admin@freelancehub.test`      |
+| Role       | Email                                                    | Notes                                   |
+| ---------- | -------------------------------------------------------- | --------------------------------------- |
+| Employer   | `employer@`, `employer2@`, `employer3@freelancehub.test` | 17 jobs between them                    |
+| Freelancer | `freelancer@freelancehub.test`                           | Complete profile. Connect Stripe to bid |
+| Freelancer | `freelancer2@freelancehub.test`                          | Complete profile, no Stripe: can't bid  |
+| Admin      | `admin@freelancehub.test`                                | Admin tools come in a later slice       |
+
+A seed can't connect Stripe. To bid, log in as a freelancer, open **Payouts → Connect Stripe**, and use Stripe's test values (listed in [docs/handover.md](docs/handover.md), Slice 4). To pay into escrow, use the test card `4242 4242 4242 4242` with any future date and any CVC (more test cards in the handover, Slice 5).
 
 ## Scripts
 
@@ -76,9 +103,14 @@ Open http://localhost:5173 to see the landing page. Create an account to reach t
 
 ## API
 
-| Method | Path               | Response                                                              |
-| ------ | ------------------ | --------------------------------------------------------------------- |
-| GET    | `/api/health`      | `200 {"status":"ok","database":"ok"}` or `503 {..."database":"down"}` |
-| POST   | `/api/auth/signup` | `{fullName, email, password, role}` → `201 {accessToken, user}`       |
-| POST   | `/api/auth/login`  | `{email, password}` → `200 {accessToken, user}`                       |
-| GET    | `/api/auth/me`     | Header `Authorization: Bearer <token>` → `200 {user}`                 |
+All paths start with `/api`. Every route except health, signup, login and the Stripe webhook needs the header `Authorization: Bearer <token>`. Who may call what (role, owner) is listed per slice in [docs/handover.md](docs/handover.md).
+
+| Feature        | Endpoints                                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Health         | `GET /health` → `200 {"status":"ok","database":"ok"}` or `503` when the database is down                                                                     |
+| Auth + profile | `POST /auth/signup`, `POST /auth/login`, `GET /auth/me`, `PUT /auth/me/freelancer-profile`, `PUT /auth/me/employer-profile`                                  |
+| Image uploads  | `POST /uploads/avatar-signature`, `POST /uploads/job-image-signature` (a Cloudinary signature; the browser uploads the file itself)                          |
+| Jobs           | `GET /jobs?search=&category=&page=`, `GET /jobs/mine?status=`, `POST /jobs`, `GET /jobs/:id`, `PUT /jobs/:id`, `DELETE /jobs/:id`                            |
+| Bids           | `POST /bids`, `GET /bids/mine?status=`, `GET /bids?jobId=`, `GET /bids/bidders/:id`, `PATCH /bids/:id/withdraw`                                              |
+| Contracts      | `POST /contracts` (hire: `{ bidId }`), `GET /contracts?status=`, `GET /contracts/:id`, `POST /contracts/:id/checkout`, `POST /contracts/:id/refresh-payment` |
+| Stripe         | `POST /stripe/onboarding-link`, `POST /stripe/refresh-status`, `POST /stripe/webhook` (called by Stripe, checked by its signature)                           |

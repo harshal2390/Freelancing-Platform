@@ -1,0 +1,301 @@
+import { Prisma } from '@prisma/client';
+import type Stripe from 'stripe';
+import { z } from 'zod';
+import { env } from '../config/env';
+import { prisma } from '../lib/prisma';
+import { stripe } from '../lib/stripe';
+import { ApiError } from '../utils/ApiError';
+import type { ContractsQuery, HireInput } from '../validators/contract.validator';
+import type { AuthUser } from './auth.service';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A fixed label on our Checkout Sessions, for Stripe's reports (Stripe asks for one). */
+const CHECKOUT_INTEGRATION_ID = 'freelancehub_escrow_kqzvmhta';
+
+/** The job and both sides' public details: never an email or anything about Stripe. */
+const withJobAndParties = {
+  job: { select: { id: true, title: true, description: true, category: true, imageUrl: true } },
+  employer: {
+    select: {
+      id: true,
+      fullName: true,
+      avatarUrl: true,
+      employerProfile: { select: { companyName: true, location: true } },
+    },
+  },
+  freelancer: {
+    select: {
+      id: true,
+      fullName: true,
+      avatarUrl: true,
+      freelancerProfile: { select: { location: true } },
+    },
+  },
+} satisfies Prisma.ContractInclude;
+
+/** What the API sends for a contract. The Checkout Session id stays in the backend. */
+const contractView = {
+  omit: { checkoutSessionId: true },
+  include: withJobAndParties,
+} satisfies Prisma.ContractDefaultArgs;
+
+export type ContractView = Prisma.ContractGetPayload<typeof contractView>;
+
+/** The freelancer's fee in cents, rounded to the nearest cent (spec §3.7). 60000 → 6000. */
+export function calculateFreelancerFeeCents(
+  priceCents: number,
+  feePercent: number = env.platformFeePercent,
+): number {
+  return Math.round((priceCents * feePercent) / 100);
+}
+
+/**
+ * Hire = accept one bid on your job (spec §3.4, D-016). ONE transaction with conditional
+ * updates, so two hires (or a hire and a withdraw) at the same moment can't both win:
+ * 1. job OPEN → IN_PROGRESS (this also locks the job row: a second hire waits, then finds 0 rows)
+ * 2. the chosen bid PENDING → ACCEPTED
+ * 3. the other pending bids → REJECTED ("not selected")
+ * 4. the contract, AWAITING_FUNDING, with a copy of the deal and the fee
+ * If an update changes 0 rows we throw 409, and everything above is rolled back.
+ */
+export async function hireFreelancer(
+  employerId: string,
+  { bidId }: HireInput,
+): Promise<ContractView> {
+  const bid = await prisma.bid.findUnique({
+    where: { id: bidId },
+    include: { job: { select: { employerId: true } } },
+  });
+  // A bid on someone else's job gives 404 too, so we don't reveal that it exists.
+  if (!bid || bid.job.employerId !== employerId) throw new ApiError(404, 'Bid not found');
+  if (bid.status !== 'PENDING') throw new ApiError(409, 'Only a pending bid can be accepted');
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const job = await tx.job.updateMany({
+        where: { id: bid.jobId, status: 'OPEN' },
+        data: { status: 'IN_PROGRESS' },
+      });
+      if (job.count === 0) throw new ApiError(409, 'This job is no longer open for hiring');
+
+      const accepted = await tx.bid.updateMany({
+        where: { id: bid.id, status: 'PENDING' },
+        data: { status: 'ACCEPTED' },
+      });
+      if (accepted.count === 0) throw new ApiError(409, 'This bid is no longer pending');
+
+      await tx.bid.updateMany({
+        where: { jobId: bid.jobId, status: 'PENDING' },
+        data: { status: 'REJECTED' },
+      });
+
+      return tx.contract.create({
+        data: {
+          jobId: bid.jobId,
+          bidId: bid.id,
+          employerId,
+          freelancerId: bid.freelancerId,
+          priceCents: bid.priceCents,
+          freelancerFeeCents: calculateFreelancerFeeCents(bid.priceCents),
+          deliveryDays: bid.deliveryDays,
+        },
+        ...contractView,
+      });
+    });
+  } catch (error) {
+    // Last guard: the unique job (or bid) on contracts refuses a second contract.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      throw new ApiError(409, 'This job already has a contract');
+    }
+    throw error;
+  }
+}
+
+/** "Contracts": my own contracts, newest first, optionally one status (tab). */
+export async function listMyContracts(
+  user: AuthUser,
+  { status }: ContractsQuery,
+): Promise<ContractView[]> {
+  const mine = user.role === 'EMPLOYER' ? { employerId: user.id } : { freelancerId: user.id };
+  return prisma.contract.findMany({
+    where: { ...mine, status },
+    ...contractView,
+    orderBy: { createdAt: 'desc' },
+  });
+}
+
+/** One contract, only for its employer and its freelancer. Anyone else gets 404. */
+export async function getContractForParty(
+  contractId: string,
+  user: AuthUser,
+): Promise<ContractView> {
+  const contract = await prisma.contract.findUnique({ where: { id: contractId }, ...contractView });
+  if (!contract || (contract.employerId !== user.id && contract.freelancerId !== user.id)) {
+    throw new ApiError(404, 'Contract not found');
+  }
+  return contract;
+}
+
+/**
+ * "Fund escrow" (employer). Returns the client secret of a Stripe Checkout Session, which the
+ * Payment Element on the contract page uses (D-016). The price comes from our DB, never from
+ * the browser. There's only one payable session at a time, so the employer can't pay twice.
+ */
+export async function startContractCheckout(
+  contractId: string,
+  employerId: string,
+): Promise<{ clientSecret: string }> {
+  const contract = await prisma.contract.findUnique({
+    where: { id: contractId },
+    include: { job: { select: { title: true } }, employer: { select: { email: true } } },
+  });
+  if (!contract || contract.employerId !== employerId) {
+    throw new ApiError(404, 'Contract not found');
+  }
+  if (contract.status !== 'AWAITING_FUNDING') {
+    throw new ApiError(409, 'Only a contract that is awaiting funding can be paid');
+  }
+
+  if (contract.checkoutSessionId) {
+    const previous = await stripe.checkout.sessions.retrieve(contract.checkoutSessionId, {
+      expand: ['payment_intent'],
+    });
+    // Still open (for example after a declined card): keep using it.
+    if (previous.status === 'open' && previous.client_secret) {
+      return { clientSecret: previous.client_secret };
+    }
+    if (previous.status === 'complete') {
+      if (previous.payment_status === 'paid') {
+        // Paid, but neither the page nor the webhook told us yet: fund it now.
+        await prisma.$transaction((tx) => fundContractFromSession(tx, previous));
+        throw new ApiError(409, 'This contract is already paid');
+      }
+      const intent = previous.payment_intent;
+      if (intent && typeof intent !== 'string' && intent.status === 'processing') {
+        throw new ApiError(409, 'Your payment is still processing. Please check back later.');
+      }
+    }
+    // Expired, or its payment failed: make a new session below.
+  }
+
+  const session = await stripe.checkout.sessions.create(
+    {
+      ui_mode: 'elements',
+      mode: 'payment',
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: 'usd',
+            unit_amount: contract.priceCents,
+            product_data: { name: `Escrow: ${contract.job.title}` },
+          },
+        },
+      ],
+      customer_email: contract.employer.email, // Stripe needs a payer email; it only goes to Stripe
+      client_reference_id: contract.id, // how the webhook finds the contract
+      metadata: { contractId: contract.id },
+      // Links this charge to the transfer in Slice 7 (separate charges and transfers, D-004).
+      payment_intent_data: { transfer_group: contract.id, metadata: { contractId: contract.id } },
+      // Only payment methods that redirect (e.g. a bank page) come back here.
+      return_url: `${env.frontendUrl}/contracts/${contract.id}?payment=return`,
+      integration_identifier: CHECKOUT_INTEGRATION_ID,
+    },
+    // Two clicks (or two tabs) send the same key, so Stripe returns the same session.
+    { idempotencyKey: `checkout-${contract.id}-${contract.checkoutSessionId ?? 'first'}` },
+  );
+  if (!session.client_secret) throw new Error('Stripe returned a session without a client secret');
+
+  await prisma.contract.update({
+    where: { id: contract.id },
+    data: { checkoutSessionId: session.id },
+  });
+  return { clientSecret: session.client_secret };
+}
+
+/**
+ * The employer just paid (or came back from a bank page). That isn't proof, so we ask Stripe
+ * about the session we saved and run the same fund function as the webhook.
+ */
+export async function refreshContractPayment(
+  contractId: string,
+  employerId: string,
+): Promise<ContractView> {
+  const contract = await prisma.contract.findUnique({ where: { id: contractId } });
+  if (!contract || contract.employerId !== employerId) {
+    throw new ApiError(404, 'Contract not found');
+  }
+
+  if (contract.status === 'AWAITING_FUNDING' && contract.checkoutSessionId) {
+    const session = await stripe.checkout.sessions.retrieve(contract.checkoutSessionId);
+    await prisma.$transaction((tx) => fundContractFromSession(tx, session));
+  }
+  return prisma.contract.findUniqueOrThrow({ where: { id: contractId }, ...contractView });
+}
+
+/**
+ * Money arrived: the ONE place a contract becomes ACTIVE (D-016). The webhook and
+ * refreshContractPayment both call it, maybe at the same moment, so it is safe to run twice:
+ * the update only matches a contract that is still AWAITING_FUNDING, so only one call wins,
+ * and only that call saves the payment. Returns true when this call funded the contract.
+ */
+export async function fundContractFromSession(
+  tx: Prisma.TransactionClient,
+  session: Stripe.Checkout.Session,
+): Promise<boolean> {
+  // Not paid (yet): e.g. a bank debit is still processing. Stripe sends another event later.
+  if (session.payment_status !== 'paid') return false;
+
+  // Not one of our contract payments (e.g. a test event from the Stripe CLI).
+  const contractId = session.client_reference_id;
+  if (!contractId || !z.uuid().safeParse(contractId).success) return false;
+  const contract = await tx.contract.findUnique({ where: { id: contractId } });
+  if (!contract) return false;
+
+  const paymentIntentId =
+    typeof session.payment_intent === 'string'
+      ? session.payment_intent
+      : session.payment_intent?.id;
+  if (
+    session.amount_total !== contract.priceCents ||
+    session.currency !== 'usd' ||
+    !paymentIntentId
+  ) {
+    console.error(
+      `Checkout session ${session.id} doesn't match contract ${contract.id}: not funded`,
+    );
+    return false;
+  }
+
+  const fundedAt = new Date();
+  const { count } = await tx.contract.updateMany({
+    where: { id: contract.id, status: 'AWAITING_FUNDING' },
+    data: {
+      status: 'ACTIVE',
+      fundedAt,
+      dueAt: new Date(fundedAt.getTime() + contract.deliveryDays * DAY_MS),
+    },
+  });
+  if (count === 0) {
+    // Already funded by the other path, or no longer awaiting funding.
+    const known = await tx.payment.findUnique({ where: { stripeId: paymentIntentId } });
+    if (!known) {
+      console.error(
+        `Payment ${paymentIntentId} arrived for contract ${contract.id}, which isn't awaiting funding: refund it (Slice 8 automates this)`,
+      );
+    }
+    return false;
+  }
+
+  await tx.payment.create({
+    data: {
+      contractId: contract.id,
+      type: 'CHARGE',
+      status: 'SUCCEEDED',
+      amountCents: contract.priceCents,
+      stripeId: paymentIntentId,
+    },
+  });
+  return true;
+}

@@ -22,6 +22,12 @@ if (!stripeSecretKey.startsWith('sk_test_')) {
   );
 }
 
+// Only the freelancer pays a fee (spec §3.7): a whole percent of the price. Empty = the default 10.
+const platformFeePercent = Number(process.env.PLATFORM_FEE_PERCENT || 10);
+if (!Number.isInteger(platformFeePercent) || platformFeePercent < 0 || platformFeePercent > 50) {
+  throw new Error('PLATFORM_FEE_PERCENT must be a whole number from 0 to 50. Check backend/.env');
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 4000),
@@ -40,6 +46,8 @@ export const env = {
     secretKey: stripeSecretKey,
     webhookSecret: required('STRIPE_WEBHOOK_SECRET'), // "whsec_..." from `stripe listen --print-secret`
   },
-  // Where Stripe sends the freelancer back after onboarding.
+  // Where Stripe sends people back (after onboarding, or after a payment that needs a redirect).
   frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
+  // The freelancer's fee in percent, saved on each contract when it's created (D-016).
+  platformFeePercent,
 } as const;

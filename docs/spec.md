@@ -1,6 +1,6 @@
 # FreelanceHub — Product Spec (MVP)
 
-> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014). Stripe onboarding and bid details added 2026-12-11 (D-015).
+> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014). Stripe onboarding and bid details added 2026-12-11 (D-015). Hiring and escrow funding details added 2026-12-11 (D-016).
 > Tech stack and decisions: see [decisions.md](decisions.md).
 > Purpose: a working, portfolio-grade prototype that shows real-world engineering (escrow payments, real-time chat, roles) for junior software developer interviews.
 
@@ -97,7 +97,9 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
 ### 3.5 Contracts & escrow
 
 - Accepting a bid creates a **contract** for the bid price: a **single full payment**, no milestones.
+- **Hiring** happens in one step after a confirm dialog with the amount breakdown: the contract is created, the other pending bids become "not selected", and the job becomes `IN_PROGRESS`. If someone else was hired first, or the bid was just withdrawn, the hire is refused (409) and nothing changes (D-016).
 - The employer must **fund the full price** through Stripe before work starts. Until then, the contract is `AWAITING_FUNDING`.
+- **Paying:** on the contract page the employer sees the breakdown, then pays in Stripe's card form (the Payment Element) without leaving the page. Card details go only to Stripe. The contract becomes `ACTIVE` when Stripe confirms the payment (the webhook, or a re-check right after paying). A declined or failed payment leaves it `AWAITING_FUNDING`, and the employer can try again (E6).
 - Funds are held in the platform's Stripe balance. The freelancer has **no wallet**: money goes from escrow straight to their Stripe connected account.
 - **Due date** = funded date + the bid's delivery days. It is **only shown** (with an "Overdue" badge). Nothing happens automatically when it passes.
 - **Contract states:**
@@ -195,21 +197,21 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
 
 ## 5. Data (main entities)
 
-Money is always stored as **whole-number cents** (`Int`). All times are stored in **UTC** and shown in the browser's local time.
+Money is always stored as **whole-number cents** (`Int`). All times are stored in **UTC** and shown in the browser's local time. ✅ = the table exists.
 
-| Entity                   | Key fields                                                                                                                                                             |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **User** ✅              | email (unique), password hash, full name, avatar url, role (FREELANCER / EMPLOYER / ADMIN), status (ACTIVE / SUSPENDED), created_at                                    |
-| **FreelancerProfile**    | user (1:1), bio, skills[], portfolio links[], location, Stripe connected account id, payouts-ready flag                                                                |
-| **EmployerProfile**      | user (1:1), company name, bio, location                                                                                                                                |
-| **Job**                  | employer, title, description, category, skills[], budget (cents), image url (optional), status (OPEN / IN_PROGRESS / COMPLETED / CANCELLED), created_at                |
-| **Bid**                  | job, freelancer, price (cents), delivery days, cover message, status (PENDING / ACCEPTED / REJECTED / WITHDRAWN). Unique (job, freelancer)                             |
-| **Contract**             | job (unique), bid, employer, freelancer, price, freelancer fee, status, delivery message, funded_at, due_at, delivered_at, auto_release_at, completed_at, cancelled_at |
-| **Payment**              | contract, type (CHARGE / TRANSFER / REFUND), amount (cents), Stripe reference id, status (PENDING / SUCCEEDED / FAILED), created_at                                    |
-| **Dispute**              | contract, opened_by, reason, status (OPEN / RESOLVED), outcome (RELEASE / REFUND), admin note, resolved_by, resolved_at                                                |
-| **ProcessedStripeEvent** | Stripe event id (primary key), type, processed_at: each Stripe event is handled once only                                                                              |
-| **Message**              | contract, sender, text, sent_at, read_at                                                                                                                               |
-| **Notification**         | user, type, text, link, read flag, created_at                                                                                                                          |
+| Entity                      | Key fields                                                                                                                                                                                                                                                             |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **User** ✅                 | email (unique), password hash, full name, avatar url, role (FREELANCER / EMPLOYER / ADMIN), status (ACTIVE / SUSPENDED), created_at                                                                                                                                    |
+| **FreelancerProfile** ✅    | user (1:1), bio, skills[], portfolio links[], location, Stripe connected account id, payouts-ready flag                                                                                                                                                                |
+| **EmployerProfile** ✅      | user (1:1), company name, bio, location                                                                                                                                                                                                                                |
+| **Job** ✅                  | employer, title, description, category, skills[], budget (cents), image url (optional), status (OPEN / IN_PROGRESS / COMPLETED / CANCELLED), created_at                                                                                                                |
+| **Bid** ✅                  | job, freelancer, price (cents), delivery days, cover message, status (PENDING / ACCEPTED / REJECTED / WITHDRAWN). Unique (job, freelancer)                                                                                                                             |
+| **Contract** ✅             | job (unique), bid (unique), employer, freelancer, price, freelancer fee, delivery days (copied from the bid), status, Stripe Checkout Session id (backend only), funded_at, due_at. Later: delivery message, delivered_at, auto_release_at, completed_at, cancelled_at |
+| **Payment** ✅              | contract, type (CHARGE / TRANSFER / REFUND), amount (cents), Stripe reference id (unique, `pi_…` for a charge), status (PENDING / SUCCEEDED / FAILED), created_at. Written when Stripe confirms money moved (D-016)                                                    |
+| **Dispute**                 | contract, opened_by, reason, status (OPEN / RESOLVED), outcome (RELEASE / REFUND), admin note, resolved_by, resolved_at                                                                                                                                                |
+| **ProcessedStripeEvent** ✅ | Stripe event id (primary key), type, processed_at: each Stripe event is handled once only                                                                                                                                                                              |
+| **Message**                 | contract, sender, text, sent_at, read_at                                                                                                                                                                                                                               |
+| **Notification**            | user, type, text, link, read flag, created_at                                                                                                                                                                                                                          |
 
 The `CancellationRequest` table from v1 was removed (§3.8 needs no request records). The platform's commission isn't a Stripe payment: it is the contract's `freelancer fee`.
 
@@ -300,6 +302,7 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
 | 2026-12-10 | **Simplified scope (D-012):** see the list below                              |
 | 2026-12-10 | Profile photo + job cover image through **Cloudinary** signed uploads (D-014) |
 | 2026-12-11 | Stripe Connect onboarding, webhook base, bids, bidder profile page (D-015)    |
+| 2026-12-11 | Hire → contract → fund escrow with the Payment Element (D-016)                |
 
 D-012 in short: US/USD only. No job deadline (contract due date only). Job states OPEN / IN_PROGRESS / COMPLETED / CANCELLED, with edit and delete while OPEN. Everyone browses jobs. Employers see bidders' profiles only. A complete profile is needed to bid. Bids can't be edited, only withdrawn. No hourly rate. No "request changes". A dispute is decided by the admin (release or refund, no split). Only the freelancer can cancel after funding. Freelancer fee 10% only, and the platform pays Stripe's fees. 5 notification triggers. Text-only chat. Search by title + skills. (Images were later added by D-014: only a profile photo and a job cover image.)
 

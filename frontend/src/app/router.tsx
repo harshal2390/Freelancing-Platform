@@ -9,6 +9,8 @@ import LoginPage from '@/features/auth/LoginPage';
 import SignupPage from '@/features/auth/SignupPage';
 import JobBidsPage from '@/features/bids/JobBidsPage';
 import MyBidsPage from '@/features/bids/MyBidsPage';
+import ContractDetailPage from '@/features/contracts/ContractDetailPage';
+import ContractListPage from '@/features/contracts/ContractListPage';
 import DashboardPage from '@/features/dashboard/DashboardPage';
 import JobDetailPage from '@/features/jobs/JobDetailPage';
 import JobFormPage from '@/features/jobs/JobFormPage';
@@ -123,7 +125,11 @@ export const router = createBrowserRouter([
           },
           {
             element: <RoleRoute roles={['FREELANCER', 'EMPLOYER']} />,
-            children: [{ path: '/profile', element: <ProfilePage /> }],
+            children: [
+              { path: '/profile', element: <ProfilePage /> },
+              { path: '/contracts', element: <ContractListPage /> },
+              { path: '/contracts/:id', element: <ContractDetailPage /> },
+            ],
           },
         ],
       },

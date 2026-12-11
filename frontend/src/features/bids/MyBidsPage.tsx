@@ -1,4 +1,4 @@
-import { SendIcon, Undo2Icon } from 'lucide-react';
+import { FileTextIcon, SendIcon, Undo2Icon } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
@@ -75,7 +75,10 @@ export function WithdrawBidButton({ bidId }: { bidId: string }) {
   );
 }
 
-/** One bid: the job, the employer, my price, what I receive, and Withdraw when allowed. */
+/**
+ * One bid: the job, the employer, my price, what I receive, Withdraw when allowed, and the
+ * contract once I'm hired.
+ */
 function MyBidRow({ bid }: { bid: MyBid }) {
   const { job } = bid;
   const employerName = job.employer.employerProfile?.companyName || job.employer.fullName;
@@ -112,6 +115,13 @@ function MyBidRow({ bid }: { bid: MyBid }) {
             {formatCents(calculatePayoutCents(bid.priceCents))}
           </p>
           {bid.status === 'PENDING' && isJobOpen && <WithdrawBidButton bidId={bid.id} />}
+          {bid.contract && (
+            <Button asChild size="sm">
+              <Link to={`/contracts/${bid.contract.id}`}>
+                <FileTextIcon /> Open contract
+              </Link>
+            </Button>
+          )}
         </div>
       </CardContent>
     </Card>

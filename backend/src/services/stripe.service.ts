@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma';
 import { stripe } from '../lib/stripe';
 import { ApiError } from '../utils/ApiError';
 import { getUserById, type PublicUser } from './auth.service';
+import { fundContractFromSession } from './contract.service';
 
 /**
  * "Payouts ready" (D-015): the platform can transfer money to this account
@@ -75,12 +76,32 @@ export async function refreshPayoutsStatus(userId: string): Promise<PublicUser> 
 }
 
 /**
+ * In ONE transaction: save the event id, then apply the change. A second delivery of the
+ * same event fails on the insert (unique id) and is skipped. If applying fails, the insert
+ * is rolled back too, we answer 500, and Stripe retries later.
+ */
+async function applyEventOnce(
+  event: Stripe.Event,
+  apply: (tx: Prisma.TransactionClient) => Promise<unknown>,
+): Promise<void> {
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.processedStripeEvent.create({ data: { id: event.id, type: event.type } });
+      await apply(tx);
+    });
+  } catch (error) {
+    const isDuplicate =
+      error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+    if (isDuplicate) return; // already processed: do nothing, still answer 200
+    throw error;
+  }
+}
+
+/**
  * POST /api/stripe/webhook. Stripe calls this when something changes.
  * 1. Check the signature, so nobody can fake a call (needs the raw body).
- * 2. Ignore event types we don't use (answer 200, store nothing).
- * 3. In ONE transaction: save the event id, then apply the change. A second delivery of the
- *    same event fails on the insert (unique id) and is skipped. If applying fails, the insert
- *    is rolled back too, we answer 500, and Stripe retries later.
+ * 2. Apply the events we use, each one once only (applyEventOnce).
+ * 3. Ignore other event types (answer 200, store nothing).
  */
 export async function processStripeWebhook(
   rawBody: Buffer,
@@ -93,21 +114,20 @@ export async function processStripeWebhook(
     throw new ApiError(400, 'Invalid Stripe signature');
   }
 
-  if (event.type !== 'account.updated') return; // Slice 5 adds the payment events here
-
-  const account = event.data.object;
-  try {
-    await prisma.$transaction(async (tx) => {
-      await tx.processedStripeEvent.create({ data: { id: event.id, type: event.type } });
-      await tx.freelancerProfile.updateMany({
+  if (event.type === 'account.updated') {
+    const account = event.data.object;
+    await applyEventOnce(event, (tx) =>
+      tx.freelancerProfile.updateMany({
         where: { stripeAccountId: account.id },
         data: { payoutsReady: isAccountReady(account) },
-      });
-    });
-  } catch (error) {
-    const isDuplicate =
-      error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
-    if (isDuplicate) return; // already processed: do nothing, still answer 200
-    throw error;
+      }),
+    );
+  } else if (
+    // Paid now (cards) or later (bank debits): fund the contract if it's paid (D-016).
+    event.type === 'checkout.session.completed' ||
+    event.type === 'checkout.session.async_payment_succeeded'
+  ) {
+    const session = event.data.object;
+    await applyEventOnce(event, (tx) => fundContractFromSession(tx, session));
   }
 }
