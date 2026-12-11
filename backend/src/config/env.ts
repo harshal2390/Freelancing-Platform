@@ -14,6 +14,14 @@ if (jwtSecret.length < 32) {
   throw new Error('JWT_SECRET must be at least 32 characters long. Check backend/.env');
 }
 
+// Test mode only (D-004): a live key would move real money, so the app refuses to start with one.
+const stripeSecretKey = required('STRIPE_SECRET_KEY');
+if (!stripeSecretKey.startsWith('sk_test_')) {
+  throw new Error(
+    'STRIPE_SECRET_KEY must be a TEST key (starts with sk_test_). Check backend/.env',
+  );
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 4000),
@@ -27,4 +35,11 @@ export const env = {
     apiKey: required('CLOUDINARY_API_KEY'),
     apiSecret: required('CLOUDINARY_API_SECRET'),
   },
+  // Payments (D-004, D-015). Both secrets stay in the backend.
+  stripe: {
+    secretKey: stripeSecretKey,
+    webhookSecret: required('STRIPE_WEBHOOK_SECRET'), // "whsec_..." from `stripe listen --print-secret`
+  },
+  // Where Stripe sends the freelancer back after onboarding.
+  frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
 } as const;

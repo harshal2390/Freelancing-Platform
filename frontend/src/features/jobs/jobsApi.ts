@@ -82,6 +82,7 @@ export interface Job {
     avatarUrl: string | null;
     employerProfile: { companyName: string | null; location: string } | null;
   };
+  _count: { bids: number }; // bids that aren't withdrawn (Slice 4)
 }
 
 export interface JobPage {

@@ -60,9 +60,13 @@ export function JobImage({
   );
 }
 
-/** One job in a grid: image, category, budget, title, skills, employer. Also used by My jobs. */
+/**
+ * One job in a grid: image, category, budget, title, skills, employer. Also used by My jobs,
+ * where `showStatus` adds the owner's details: the status badge and the bid count.
+ */
 export function JobCard({ job, showStatus = false }: { job: Job; showStatus?: boolean }) {
   const extraSkills = job.skills.length - 3;
+  const bidCount = `${job._count.bids} ${job._count.bids === 1 ? 'bid' : 'bids'}`;
   return (
     <Link
       to={`/jobs/${job.id}`}
@@ -98,6 +102,7 @@ export function JobCard({ job, showStatus = false }: { job: Job; showStatus?: bo
         </div>
         <p className="mt-auto text-xs text-muted-foreground">
           {getEmployerName(job)} · {formatTimeAgo(job.createdAt)}
+          {showStatus && ` · ${bidCount}`}
         </p>
       </div>
     </Link>

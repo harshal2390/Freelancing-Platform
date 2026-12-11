@@ -1,6 +1,6 @@
 # FreelanceHub — Product Spec (MVP)
 
-> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014).
+> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014). Stripe onboarding and bid details added 2026-12-11 (D-015).
 > Tech stack and decisions: see [decisions.md](decisions.md).
 > Purpose: a working, portfolio-grade prototype that shows real-world engineering (escrow payments, real-time chat, roles) for junior software developer interviews.
 
@@ -50,9 +50,16 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
   - Uploaded from the browser straight to **Cloudinary** with a signature from our backend (D-014). We store only the image URL, and the backend accepts only URLs from our own Cloudinary account.
   - Old images aren't deleted from Cloudinary when they are replaced.
 - The user's full name comes from signup and isn't edited on the profile page.
-- A freelancer profile is **complete** when it has a bio, at least one skill and a location. A freelancer needs a **complete profile and a connected Stripe account** before they can bid.
+- A freelancer profile is **complete** when it has a bio, at least one skill and a location. A freelancer needs a **complete profile and payouts ready** before they can bid.
+- **Payouts (Stripe Connect, D-015):**
+  - On the Payouts page the freelancer clicks **Connect Stripe**. The first click creates their Stripe connected account (Express-style). Every click makes a new one-time onboarding link (it expires within minutes).
+  - The freelancer fills in Stripe's own pages (identity, bank). We never see those details; we store only the Stripe account id.
+  - **Payouts ready** = Stripe says the account's `transfers` capability is `active` **and** payouts are enabled. Coming back from Stripe is not proof: we ask Stripe when the freelancer returns, and the `account.updated` webhook keeps it up to date later.
+  - The page shows one of: **Not connected**, **Setup not finished** (Continue setup), **Payouts ready** (green). The list of payouts comes in Slice 7.
+  - Employers and admins have no Stripe account.
 - **Who sees what:**
-  - An employer can view a freelancer's profile **only if that freelancer bid on one of the employer's jobs**.
+  - An employer can view a freelancer's profile **only if that freelancer has a (not withdrawn) bid on one of the employer's jobs**. The profile opens on its own page from the bid card. Anyone else gets "not found".
+  - A bidder's profile shows name, photo, location, bio, skills and links. **Never** the email or anything about Stripe.
   - A job page shows the employer's name, company and location to everyone.
 
 ### 3.3 Jobs
@@ -77,11 +84,15 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
 
 ### 3.4 Bids
 
-- A freelancer submits a bid with a price, delivery time (1–90 days) and a cover message.
+- A freelancer submits a bid on an OPEN job with a **price** ($5–$100,000, like the job budget), a **delivery time** (1–90 days) and a **cover message** (20–2000 characters).
 - The bid price can differ from the job's budget.
-- **One bid per freelancer per job.** A bid **can't be edited**. The freelancer can only **withdraw** a pending bid while the job is OPEN, and can't bid again on that job afterwards.
-- Bid states: `PENDING → ACCEPTED / REJECTED / WITHDRAWN`.
-- The employer sees all bids on their job and accepts **one**. All other pending bids become `REJECTED` ("not selected"). One hire per job.
+- While typing, the bid form shows a live preview: price, platform fee (10%) and **"You'll receive"**. The real fee is calculated and saved by the backend when the contract is created (§3.7).
+- If the freelancer isn't allowed to bid yet, the job page shows a short checklist instead of the form: "Complete your profile" and/or "Connect Stripe", each with a link.
+- **One bid per freelancer per job** (a database rule). A bid **can't be edited**. The freelancer can only **withdraw** a pending bid while the job is OPEN, and can't bid again on that job afterwards.
+- Bid states: `PENDING → ACCEPTED / REJECTED / WITHDRAWN`. "My bids" has tabs: Pending · Accepted · Not selected · Withdrawn.
+- The employer sees all bids on their job **except withdrawn ones**, and accepts **one** (Slice 5). All other pending bids become `REJECTED` ("not selected"). One hire per job.
+- The employer's "My jobs" cards and job page show the **bid count** (withdrawn bids don't count).
+- A freelancer never sees other freelancers' bids.
 
 ### 3.5 Contracts & escrow
 
@@ -196,7 +207,7 @@ Money is always stored as **whole-number cents** (`Int`). All times are stored i
 | **Contract**             | job (unique), bid, employer, freelancer, price, freelancer fee, status, delivery message, funded_at, due_at, delivered_at, auto_release_at, completed_at, cancelled_at |
 | **Payment**              | contract, type (CHARGE / TRANSFER / REFUND), amount (cents), Stripe reference id, status (PENDING / SUCCEEDED / FAILED), created_at                                    |
 | **Dispute**              | contract, opened_by, reason, status (OPEN / RESOLVED), outcome (RELEASE / REFUND), admin note, resolved_by, resolved_at                                                |
-| **ProcessedStripeEvent** | Stripe event id (unique), processed_at: each Stripe event is handled once only                                                                                         |
+| **ProcessedStripeEvent** | Stripe event id (primary key), type, processed_at: each Stripe event is handled once only                                                                              |
 | **Message**              | contract, sender, text, sent_at, read_at                                                                                                                               |
 | **Notification**         | user, type, text, link, read flag, created_at                                                                                                                          |
 
@@ -244,6 +255,9 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
 | E11 | Approve and auto-release at the same moment           | Only one wins: the status changes with a conditional update (`where status = DELIVERED`), and only the request that changed the row pays out. |
 | E12 | Edit or delete a job that isn't OPEN                  | Rejected (409).                                                                                                                               |
 | E13 | Chargebacks / fraud                                   | Stripe's standard protections. Not handled in the MVP (test mode).                                                                            |
+| E14 | Freelancer leaves Stripe onboarding half-way          | Not payouts ready. The Payouts page shows "Setup not finished" + Continue setup (a new link to the same Stripe account).                      |
+| E15 | Freelancer's Stripe account becomes restricted later  | The `account.updated` webhook sets payouts ready to false, so they can't place new bids. Their existing bids stay.                            |
+| E16 | Stripe events arrive late or out of order             | Possible (Stripe doesn't promise order). The badge can be out of date until the next event or a re-check on the Payouts page. OK for the MVP. |
 
 ---
 
@@ -285,6 +299,7 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
 | 2026-12-09 | Auth = single JWT access token in localStorage, no refresh token (for now)    |
 | 2026-12-10 | **Simplified scope (D-012):** see the list below                              |
 | 2026-12-10 | Profile photo + job cover image through **Cloudinary** signed uploads (D-014) |
+| 2026-12-11 | Stripe Connect onboarding, webhook base, bids, bidder profile page (D-015)    |
 
 D-012 in short: US/USD only. No job deadline (contract due date only). Job states OPEN / IN_PROGRESS / COMPLETED / CANCELLED, with edit and delete while OPEN. Everyone browses jobs. Employers see bidders' profiles only. A complete profile is needed to bid. Bids can't be edited, only withdrawn. No hourly rate. No "request changes". A dispute is decided by the admin (release or refund, no split). Only the freelancer can cancel after funding. Freelancer fee 10% only, and the platform pays Stripe's fees. 5 notification triggers. Text-only chat. Search by title + skills. (Images were later added by D-014: only a profile photo and a job cover image.)
 

@@ -1,7 +1,17 @@
-import { ArrowLeftIcon, MapPinIcon, PencilIcon, SendIcon, Trash2Icon } from 'lucide-react';
+import {
+  ArrowLeftIcon,
+  CircleCheckIcon,
+  CircleIcon,
+  MapPinIcon,
+  PencilIcon,
+  SendIcon,
+  Trash2Icon,
+  UsersIcon,
+} from 'lucide-react';
+import { useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { getInitials } from '@/components/shared';
+import { getInitials, showFormErrors } from '@/components/shared';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,8 +27,20 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useGetMeQuery } from '@/features/auth/authApi';
+import { Textarea } from '@/components/ui/textarea';
+import { useGetMeQuery, type User } from '@/features/auth/authApi';
+import {
+  BID_STATUSES,
+  calculatePayoutCents,
+  formatDeliveryDays,
+  PLATFORM_FEE_PERCENT,
+  useGetMyBidsQuery,
+  usePlaceBidMutation,
+} from '@/features/bids/bidsApi';
+import { WithdrawBidButton } from '@/features/bids/MyBidsPage';
 import type { ApiError } from '@/lib/axios';
 import { cn, getCloudinaryThumbnail } from '@/lib/utils';
 import { JobImage } from './JobListPage';
@@ -78,6 +100,218 @@ function OwnerActions({ job }: { job: Job }) {
       </AlertDialog>
     </div>
   );
+}
+
+function FieldError({ message }: { message?: string }) {
+  return message ? <p className="text-sm text-destructive">{message}</p> : null;
+}
+
+interface BidFormValues {
+  price: string; // dollars, as typed; sent to the API as whole cents
+  deliveryDays: string;
+  coverMessage: string;
+}
+
+/** The bid form. The price starts at the job's budget; the fee preview updates as you type. */
+function BidForm({ job }: { job: Job }) {
+  const [placeBid, { isLoading }] = usePlaceBidMutation();
+  const {
+    register,
+    control,
+    handleSubmit,
+    setError,
+    formState: { errors },
+  } = useForm<BidFormValues>({
+    defaultValues: { price: String(job.budgetCents / 100), deliveryDays: '', coverMessage: '' },
+  });
+  const typedPrice = Number(useWatch({ control, name: 'price' }));
+  const priceCents = typedPrice > 0 ? Math.round(typedPrice * 100) : 0;
+  const payoutCents = calculatePayoutCents(priceCents);
+
+  const onSubmit = handleSubmit(async ({ price, deliveryDays, coverMessage }) => {
+    try {
+      await placeBid({
+        jobId: job.id,
+        priceCents: Math.round(Number(price) * 100), // $750.50 → 75050 cents
+        deliveryDays: Number(deliveryDays),
+        coverMessage,
+      }).unwrap();
+      toast.success('Bid sent');
+    } catch (error) {
+      showFormErrors(error, setError, { priceCents: 'price' });
+    }
+  });
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <div className="space-y-2">
+        <Label htmlFor="price">Your price (USD)</Label>
+        <div className="relative">
+          <span className="absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">
+            $
+          </span>
+          <Input
+            id="price"
+            type="number"
+            inputMode="decimal"
+            min={5}
+            step="0.01"
+            className="pl-7"
+            aria-invalid={!!errors.price}
+            {...register('price', {
+              validate: (v) => {
+                const dollars = Number(v);
+                if (!v || Number.isNaN(dollars)) return 'Price is required';
+                if (dollars < 5) return 'Price must be at least $5';
+                return dollars <= 100_000 || 'Price must be at most $100,000';
+              },
+            })}
+          />
+        </div>
+        <FieldError message={errors.price?.message} />
+        <div className="space-y-1 rounded-lg bg-muted/50 p-3 text-sm">
+          <div className="flex justify-between text-muted-foreground">
+            <span>Platform fee ({PLATFORM_FEE_PERCENT}%)</span>
+            <span>−{formatCents(priceCents - payoutCents)}</span>
+          </div>
+          <div className="flex justify-between font-medium">
+            <span>You’ll receive</span>
+            <span>{formatCents(payoutCents)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="deliveryDays">Delivery time (days)</Label>
+        <Input
+          id="deliveryDays"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={90}
+          step={1}
+          placeholder="7"
+          aria-invalid={!!errors.deliveryDays}
+          {...register('deliveryDays', {
+            validate: (v) => {
+              const days = Number(v);
+              if (!v) return 'Delivery time is required';
+              return (Number.isInteger(days) && days >= 1 && days <= 90) || 'Use 1 to 90 days';
+            },
+          })}
+        />
+        <FieldError message={errors.deliveryDays?.message} />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="coverMessage">Cover message</Label>
+        <Textarea
+          id="coverMessage"
+          rows={6}
+          placeholder="Why are you a good fit? How will you do the work?"
+          aria-invalid={!!errors.coverMessage}
+          {...register('coverMessage', {
+            validate: (v) => {
+              const length = v.trim().length;
+              if (length < 20) return 'Write at least 20 characters';
+              return length <= 2000 || 'Write at most 2000 characters';
+            },
+          })}
+        />
+        <FieldError message={errors.coverMessage?.message} />
+      </div>
+
+      <Button type="submit" className="w-full" disabled={isLoading}>
+        <SendIcon /> {isLoading ? 'Sending…' : 'Send bid'}
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        A bid can’t be edited. You can withdraw it while the job is open.
+      </p>
+    </form>
+  );
+}
+
+/**
+ * The freelancer's part of the job card: their bid if they sent one, else a checklist if
+ * they can't bid yet (D-015), else the bid form. The API checks all of this again.
+ */
+function BidCard({ job, user }: { job: Job; user: User }) {
+  const { data: myBids, isLoading, isError, refetch } = useGetMyBidsQuery(undefined);
+  const profile = user.freelancerProfile;
+
+  if (isLoading) return <Skeleton className="h-40 w-full" />;
+  if (isError || !myBids) {
+    return (
+      <div className="space-y-2 text-sm text-muted-foreground">
+        <p>We couldn’t check your bids.</p>
+        <Button variant="outline" size="sm" onClick={() => refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  const myBid = myBids.find((bid) => bid.jobId === job.id);
+  if (myBid) {
+    const status = BID_STATUSES[myBid.status];
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-medium">Your bid</p>
+          <Badge className={cn('border-0', status.className)}>{status.label}</Badge>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {formatCents(myBid.priceCents)} · {formatDeliveryDays(myBid.deliveryDays)} · sent{' '}
+          {formatTimeAgo(myBid.createdAt)}
+        </p>
+        {myBid.status === 'PENDING' && <WithdrawBidButton bidId={myBid.id} />}
+        {myBid.status === 'WITHDRAWN' && (
+          <p className="text-xs text-muted-foreground">
+            You withdrew this bid, so you can’t bid on this job again.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  // Same rules as the API: a complete profile and payouts ready.
+  const steps = [
+    {
+      label: 'Complete your profile',
+      done: !!profile && profile.bio !== '' && profile.skills.length > 0 && profile.location !== '',
+      to: '/profile?edit=true',
+    },
+    { label: 'Connect Stripe to get paid', done: !!profile?.payoutsReady, to: '/payouts' },
+  ];
+
+  if (steps.some((step) => !step.done)) {
+    return (
+      <div className="space-y-3">
+        <p className="font-medium">Before you can bid</p>
+        <ul className="space-y-2 text-sm">
+          {steps.map(({ label, done, to }) => (
+            <li key={label} className="flex items-center gap-2">
+              {done ? (
+                <>
+                  <CircleCheckIcon className="size-4 text-primary" />
+                  <span className="text-muted-foreground">{label}</span>
+                </>
+              ) : (
+                <>
+                  <CircleIcon className="size-4 text-muted-foreground" />
+                  <Link to={to} className="text-primary underline-offset-4 hover:underline">
+                    {label}
+                  </Link>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  return <BidForm job={job} />;
 }
 
 export default function JobDetailPage() {
@@ -155,7 +389,7 @@ export default function JobDetailPage() {
           </div>
         </div>
 
-        <div className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+        <div className="space-y-4">
           <Card>
             <CardContent className="space-y-4 pt-6">
               <div>
@@ -166,22 +400,22 @@ export default function JobDetailPage() {
                 </p>
               </div>
               {isOwner ? (
-                job.status === 'OPEN' ? (
-                  <OwnerActions job={job} />
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Only open jobs can be edited or deleted.
-                  </p>
-                )
-              ) : user.role === 'FREELANCER' ? (
                 <>
-                  <Button className="w-full" disabled>
-                    <SendIcon /> Place a bid
+                  <Button asChild className="w-full">
+                    <Link to={`/jobs/${job.id}/bids`}>
+                      <UsersIcon /> View bids ({job._count.bids})
+                    </Link>
                   </Button>
-                  <p className="text-xs text-muted-foreground">
-                    Bidding opens in the next update (Slice 4).
-                  </p>
+                  {job.status === 'OPEN' ? (
+                    <OwnerActions job={job} />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Only open jobs can be edited or deleted.
+                    </p>
+                  )}
                 </>
+              ) : user.role === 'FREELANCER' ? (
+                <BidCard job={job} user={user} />
               ) : (
                 <p className="text-sm text-muted-foreground">Only freelancers can bid on jobs.</p>
               )}

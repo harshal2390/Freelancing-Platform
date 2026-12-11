@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import authRoutes from './auth.routes';
+import bidRoutes from './bid.routes';
 import jobRoutes from './job.routes';
+import stripeRoutes from './stripe.routes';
 import uploadRoutes from './upload.routes';
 
 /** All API routes. The app serves this router under /api. */
@@ -21,5 +23,7 @@ router.get('/health', async (_req, res) => {
 router.use('/auth', authRoutes);
 router.use('/jobs', jobRoutes);
 router.use('/uploads', uploadRoutes);
+router.use('/stripe', stripeRoutes);
+router.use('/bids', bidRoutes);
 
 export default router;

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { imageUrlField, skillsField } from './profile.validator';
 
 /** Query strings send "" for an empty filter; treat it as "not given". */
-const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
+export const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
 
 /** Used for both creating and editing a job (edit replaces all fields). */
 export const jobSchema = z.object({

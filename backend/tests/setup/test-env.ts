@@ -9,3 +9,6 @@ process.env.BCRYPT_SALT_ROUNDS = '4'; // fast hashing in tests
 process.env.CLOUDINARY_CLOUD_NAME = 'test-cloud';
 process.env.CLOUDINARY_API_KEY = 'test-api-key';
 process.env.CLOUDINARY_API_SECRET = 'test-api-secret';
+process.env.STRIPE_SECRET_KEY = 'sk_test_fake_key_for_tests'; // no network: Stripe calls are mocked
+process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret';
+process.env.FRONTEND_URL = 'http://localhost:5173';

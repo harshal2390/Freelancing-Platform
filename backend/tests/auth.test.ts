@@ -302,6 +302,18 @@ describe('PUT /api/auth/me/freelancer-profile', () => {
     // (Hiding passwordHash is done by the real Prisma client's global omit, D-011: not testable with this mock.)
   });
 
+  it('ignores Stripe fields: only Stripe can set payoutsReady or the account id (D-015)', async () => {
+    const response = await request(app)
+      .put('/api/auth/me/freelancer-profile')
+      .set(loginAs('FREELANCER'))
+      .send({ ...validProfile, payoutsReady: true, stripeAccountId: 'acct_fake' });
+
+    expect(response.status).toBe(200);
+    const profileUpdate = updateUser.mock.calls[0][0].data.freelancerProfile.update;
+    expect(profileUpdate).not.toHaveProperty('payoutsReady');
+    expect(profileUpdate).not.toHaveProperty('stripeAccountId');
+  });
+
   it('is for freelancers only (403 for an employer)', async () => {
     const response = await request(app)
       .put('/api/auth/me/freelancer-profile')

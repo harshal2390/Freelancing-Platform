@@ -15,6 +15,8 @@ import {
   useGetMeQuery,
   useUpdateEmployerProfileMutation,
   useUpdateFreelancerProfileMutation,
+  type EmployerProfile,
+  type FreelancerProfile,
   type User,
 } from '@/features/auth/authApi';
 import { getCloudinaryThumbnail } from '@/lib/utils';
@@ -60,7 +62,20 @@ function Section({
   );
 }
 
-function ProfileView({ user }: { user: User }) {
+/** What ProfileView shows. A bidder's profile (for employers) has no email and no Stripe fields. */
+interface ProfileViewData {
+  fullName: string;
+  avatarUrl: string | null;
+  email?: string;
+  freelancerProfile: Pick<
+    FreelancerProfile,
+    'bio' | 'skills' | 'portfolioLinks' | 'location'
+  > | null;
+  employerProfile?: EmployerProfile | null;
+}
+
+/** The read-only profile. Used here (your own) and by FreelancerProfilePage (a bidder's). */
+export function ProfileView({ user }: { user: ProfileViewData }) {
   const freelancer = user.freelancerProfile;
   const employer = user.employerProfile;
   const location = freelancer?.location || employer?.location;
@@ -85,7 +100,7 @@ function ProfileView({ user }: { user: User }) {
               <MapPinIcon className="size-4" /> {location}
             </p>
           )}
-          <p className="text-sm text-muted-foreground">{user.email}</p>
+          {user.email && <p className="text-sm text-muted-foreground">{user.email}</p>}
         </div>
       </div>
 

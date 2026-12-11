@@ -7,12 +7,16 @@ import AuthLayout from '@/features/auth/AuthLayout';
 import { selectIsLoggedIn } from '@/features/auth/authSlice';
 import LoginPage from '@/features/auth/LoginPage';
 import SignupPage from '@/features/auth/SignupPage';
+import JobBidsPage from '@/features/bids/JobBidsPage';
+import MyBidsPage from '@/features/bids/MyBidsPage';
 import DashboardPage from '@/features/dashboard/DashboardPage';
 import JobDetailPage from '@/features/jobs/JobDetailPage';
 import JobFormPage from '@/features/jobs/JobFormPage';
 import JobListPage from '@/features/jobs/JobListPage';
 import MyJobsPage from '@/features/jobs/MyJobsPage';
 import LandingPage from '@/features/landing/LandingPage';
+import PayoutsPage from '@/features/payouts/PayoutsPage';
+import FreelancerProfilePage from '@/features/profile/FreelancerProfilePage';
 import ProfilePage from '@/features/profile/ProfilePage';
 import { useAppSelector } from './store';
 
@@ -106,6 +110,15 @@ export const router = createBrowserRouter([
               { path: '/jobs/new', element: <JobFormPage /> },
               { path: '/jobs/:id/edit', element: <JobFormPage /> },
               { path: '/my-jobs', element: <MyJobsPage /> },
+              { path: '/jobs/:id/bids', element: <JobBidsPage /> },
+              { path: '/freelancers/:id', element: <FreelancerProfilePage /> },
+            ],
+          },
+          {
+            element: <RoleRoute roles={['FREELANCER']} />,
+            children: [
+              { path: '/my-bids', element: <MyBidsPage /> },
+              { path: '/payouts', element: <PayoutsPage /> },
             ],
           },
           {

@@ -48,10 +48,10 @@ const NAV_ITEMS: Record<UserRole, NavItem[]> = {
   FREELANCER: [
     { label: 'Dashboard', icon: LayoutDashboardIcon, to: '/dashboard' },
     { label: 'Find work', icon: SearchIcon, to: '/jobs' },
-    { label: 'My bids', icon: SendIcon },
+    { label: 'My bids', icon: SendIcon, to: '/my-bids' },
     { label: 'Contracts', icon: FileTextIcon },
     { label: 'Messages', icon: MessageSquareIcon },
-    { label: 'Payouts', icon: WalletIcon },
+    { label: 'Payouts', icon: WalletIcon, to: '/payouts' },
     { label: 'Profile', icon: UserIcon, to: '/profile' },
   ],
   EMPLOYER: [

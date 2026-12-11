@@ -20,6 +20,9 @@ export interface FreelancerProfile {
   skills: string[];
   portfolioLinks: string[];
   location: string;
+  // Set only by Stripe (D-015), never by the profile form.
+  stripeAccountId: string | null; // null = Stripe not connected yet
+  payoutsReady: boolean;
 }
 
 export interface EmployerProfile {
@@ -28,7 +31,10 @@ export interface EmployerProfile {
   location: string;
 }
 
-export interface FreelancerProfileRequest extends FreelancerProfile {
+export interface FreelancerProfileRequest extends Omit<
+  FreelancerProfile,
+  'stripeAccountId' | 'payoutsReady'
+> {
   avatarUrl: string | null;
 }
 
@@ -51,8 +57,8 @@ export interface SignupRequest {
 
 export type LoginRequest = Pick<SignupRequest, 'email' | 'password'>;
 
-/** After a profile save, put the returned user into the "me" cache (no refetch needed). */
-async function saveUserToCache(
+/** After a save that returns the user, put it into the "me" cache (no refetch needed). */
+export async function saveUserToCache(
   dispatch: (action: unknown) => unknown,
   queryFulfilled: Promise<{ data: User }>,
 ) {

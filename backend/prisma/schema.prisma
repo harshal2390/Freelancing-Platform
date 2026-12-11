@@ -37,6 +37,7 @@ model User {
   freelancerProfile FreelancerProfile?
   employerProfile   EmployerProfile?
   jobs              Job[]
+  bids              Bid[] // as a freelancer
 
   @@map("users")
 }
@@ -63,14 +64,17 @@ enum JobStatus {
 
 /// Created (empty) at signup, one per freelancer. Filled in on the profile page.
 model FreelancerProfile {
-  id             String   @id @default(uuid()) @db.Uuid
-  userId         String   @unique @map("user_id") @db.Uuid
-  bio            String   @default("")
-  skills         String[] @default([]) // saved trimmed and lowercase
-  portfolioLinks String[] @default([]) @map("portfolio_links")
-  location       String   @default("")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @unique @map("user_id") @db.Uuid
+  bio             String   @default("")
+  skills          String[] @default([]) // saved trimmed and lowercase
+  portfolioLinks  String[] @default([]) @map("portfolio_links")
+  location        String   @default("")
+  // Slice 4 (D-015): the freelancer's Stripe connected account. Only Stripe sets these, never the profile form.
+  stripeAccountId String?  @unique @map("stripe_account_id") // "acct_..." (null = not connected yet)
+  payoutsReady    Boolean  @default(false) @map("payouts_ready") // transfers active + payouts enabled
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -105,9 +109,51 @@ model Job {
   createdAt   DateTime    @default(now()) @map("created_at")
   updatedAt   DateTime    @updatedAt @map("updated_at")
 
-  employer User @relation(fields: [employerId], references: [id])
+  employer User  @relation(fields: [employerId], references: [id])
+  bids     Bid[]
 
   @@index([status, createdAt])
   @@index([employerId])
   @@map("jobs")
+}
+
+// ---------- Slice 4: Stripe webhook base (D-015) ----------
+
+/// One row per Stripe event we have applied. The id is unique, so a second
+/// delivery of the same event fails on insert and is skipped ("processed once").
+model ProcessedStripeEvent {
+  id          String   @id // Stripe's event id, "evt_..."
+  type        String // e.g. "account.updated"
+  processedAt DateTime @default(now()) @map("processed_at")
+
+  @@map("processed_stripe_events")
+}
+
+// ---------- Slice 4: bids (D-015) ----------
+
+enum BidStatus {
+  PENDING
+  ACCEPTED // hired (Slice 5)
+  REJECTED // "not selected": another bid was accepted (Slice 5)
+  WITHDRAWN // by the freelancer; they can't bid on that job again
+}
+
+/// A freelancer's offer on a job. It can't be edited, only withdrawn.
+model Bid {
+  id           String    @id @default(uuid()) @db.Uuid
+  jobId        String    @map("job_id") @db.Uuid
+  freelancerId String    @map("freelancer_id") @db.Uuid
+  priceCents   Int       @map("price_cents") // can differ from the job's budget
+  deliveryDays Int       @map("delivery_days") // 1-90
+  coverMessage String    @map("cover_message")
+  status       BidStatus @default(PENDING)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  job        Job  @relation(fields: [jobId], references: [id], onDelete: Cascade) // deleting a job deletes its bids
+  freelancer User @relation(fields: [freelancerId], references: [id])
+
+  @@unique([jobId, freelancerId]) // one bid per freelancer per job, even after a withdraw
+  @@index([freelancerId]) // "My bids"
+  @@map("bids")
 }

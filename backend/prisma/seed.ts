@@ -34,6 +34,19 @@ const TEST_USERS: SeedUser[] = [
       location: 'Austin, TX',
     },
   },
+  {
+    // Complete profile but no Stripe: shows the "Connect Stripe before bidding" rule (Slice 4).
+    // A seed can't connect Stripe: that needs Stripe's own onboarding pages.
+    email: 'freelancer2@freelancehub.test',
+    fullName: 'Leo Martins',
+    role: 'FREELANCER',
+    freelancerProfile: {
+      bio: 'UI designer and front-end developer. I turn Figma designs into accessible React pages.',
+      skills: ['figma', 'react', 'css', 'accessibility'],
+      portfolioLinks: ['https://dribbble.com/example'],
+      location: 'Chicago, IL',
+    },
+  },
   { email: 'admin@freelancehub.test', fullName: 'Admin User', role: 'ADMIN' },
   {
     email: 'employer@freelancehub.test',
