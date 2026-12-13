@@ -114,3 +114,5 @@ All paths start with `/api`. Every route except health, signup, login and the St
 | Bids           | `POST /bids`, `GET /bids/mine?status=`, `GET /bids?jobId=`, `GET /bids/bidders/:id`, `PATCH /bids/:id/withdraw`                                              |
 | Contracts      | `POST /contracts` (hire: `{ bidId }`), `GET /contracts?status=`, `GET /contracts/:id`, `POST /contracts/:id/checkout`, `POST /contracts/:id/refresh-payment` |
 | Stripe         | `POST /stripe/onboarding-link`, `POST /stripe/refresh-status`, `POST /stripe/webhook` (called by Stripe, checked by its signature)                           |
+| Chat           | `GET /messages?contractId=`, `POST /messages` (`{ contractId, text }`), `GET /messages/conversations`, `POST /messages/read` (`{ contractId }`)              |
+| Chat doorbell  | Socket.IO at `/socket.io` (the token goes in the handshake's `auth.token`). The server sends `message:new { contractId }`, never message text (D-019)        |

@@ -1,12 +1,12 @@
-# Handover (updated: 2026-12-11)
+# Handover (updated: 2026-12-12)
 
 ## Where we are
 
-Slices 1 to 5 are **done, committed and pushed** on `feature` (Slice 5 = `30a4cd4`: hire → contract → fund escrow with the Stripe Payment Element, D-016). After Slice 5, Harshal chose to move the escrow payment form into its own file, with "who calls whom" comments (D-017): **done and checked, not committed yet**. Next: commit that move, Harshal's webhook re-check, the Slice 4–5 quiz, then Slice 6 planning (see "In progress").
+Slices 1 to 5 are **done, committed and pushed** on `feature` (Slice 5 = `30a4cd4`), and so is the escrow payment-form move (D-017, `17d2dd1`). The Slice 4–5 quiz is done (2026-12-12, gaps under "Known bugs"). **Plan change (2026-12-12, D-018):** no notifications at all, Socket.IO only for chat, and Slices 8 and 9 merged, so the MVP has 9 slices. **Slice 6 (chat) is built (2026-12-12, D-019):** Part A (the live chat on the contract page) and Part B (the Messages page with unread counts) work and passed Claude's checks, including two browser runs (the second with both users side by side, 50 of 51 checks passed). Next: the long-word bug fix (one word, waits for Harshal's go), Harshal's checklist, then the commit when he asks. Nothing of Slice 6 is committed yet (see "In progress").
 
 ## Done
 
-- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11). Decisions D-001 to D-017 → `docs/decisions.md`.
+- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-019 → `docs/decisions.md`.
 - **Slice 1 (done, tested by Harshal, 2026-12-09):**
   - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
   - Frontend: Vite + React 19 + Tailwind 4, `/api` proxy to the backend. (The status page was removed in Slice 2; `GET /api/health` stays.)
@@ -19,16 +19,19 @@ Slices 1 to 5 are **done, committed and pushed** on `feature` (Slice 5 = `30a4cd
   - Found out while testing: Stripe accepts a US connected account with only the `transfers` capability (no `card_payments`). The platform sandbox is a US account in USD (checked with the API on 2026-12-11).
   - The webhook's 400s are fixed: the Stripe CLI now runs with the sandbox key, and `STRIPE_WEBHOOK_SECRET` is the secret that this `stripe listen` prints. One onboarding then gave 6 `account.updated` events, all `[200]`, and 6 rows in `processed_stripe_events` (correct, see "Known bugs").
 - **Slice 5 (done, committed as `30a4cd4`, 2026-12-11):** hire → contract → fund escrow with the Stripe Payment Element (D-016). Backend 123 tests, a live end-to-end run with real Stripe test payments, and a browser run (the happy path by Harshal, the other paths by Claude). Details under "Next up".
-- **After Slice 5 (2026-12-11, not committed):** the Fund escrow card and Stripe's payment form moved into `features/contracts/FundEscrowCard.tsx`, with flow comments (D-017). No behaviour change.
+- **After Slice 5 (2026-12-11, committed as `17d2dd1`):** the Fund escrow card and Stripe's payment form moved into `features/contracts/FundEscrowCard.tsx`, with flow comments (D-017). No behaviour change.
+- **Slice 4–5 quiz (2026-12-12):** done. The gaps are under "Known bugs".
+- **Plan change (2026-12-12, D-018):** no notifications (no bell, no `Notification` table); Socket.IO is only for chat (Slice 6); Slices 8 and 9 merged, so the old Slice 10 is now Slice 9. Updated: spec, flow, design, decisions, CLAUDE.md (stack line) and this file. Not committed yet.
 - Design plan for all pages → `docs/design.md`.
 
 ## In progress (exact next step)
 
-**The payment-form move (D-017) is done and checked, not committed (2026-12-11).** `ContractDetailPage.tsx` (509 → 369 lines) now imports the new `FundEscrowCard.tsx` (190 lines: the Stripe setup, `PaymentForm`, `FundEscrowCard`). The comment at the top of `FundEscrowCard.tsx` lists the payment flow in 6 steps. `ContractDetailPage.tsx` and `contractsApi.ts` have short pointers to it. Checks: see "Slice 5 → Checked after the move".
+**Slice 6 is built (2026-12-12): Part A (live chat on the contract page) and Part B (the Messages page).** Harshal's picks (D-019): install `socket.io` + `socket.io-client` 4.8 (1), send and read over the normal API with the socket only as a "doorbell" (2A), the Messages inbox with unread counts (3A), the login check when the socket connects (4A). Harshal tried Part A and said go for Part B. Details in the Slice 6 section below.
 
-1. Read the flow comment at the top of `FundEscrowCard.tsx`, then commit the move on its own (for example "Move the escrow payment form into its own file").
-2. Re-check the webhook in your own terminals: start the listener with the **quoted** command from the README (stop an old one with Ctrl+C first), then fund "[Browser test] Two bids: hire one, the other is not selected" as `employer@` (left Awaiting funding on purpose). The listener must show `checkout.session.completed` → `[200]`.
-3. Quiz on Slices 4 and 5 (3-5 questions), then Slice 6 planning (Socket.IO is a new library, so options first).
+1. **Long-word bug** (found in Claude's browser run 2): one-word fix in `ChatPanel.tsx`, waits for Harshal's go. Details under "Found out" in the Slice 6 section.
+2. **Harshal's checklist:** "How I test Slice 6" in the Slice 6 section. Tell Claude what you see.
+3. Then the commit, when Harshal asks. The D-018 docs update didn't get its own commit before "go", so spec, decisions and this file hold D-018 and D-019 together. Either commit them with Slice 6, or stage only the D-018 lines in VS Code's Source Control and commit those first.
+4. Not recorded as done yet: re-check the webhook in your own terminals. Start the listener with the **quoted** command from the README (stop an old one with Ctrl+C first), then fund "[Browser test] Two bids: hire one, the other is not selected" as `employer@` (left Awaiting funding on purpose). The listener must show `checkout.session.completed` → `[200]`.
 
 Still open from Slice 4: the webhook event-order choice (see "Known bugs").
 
@@ -161,7 +164,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
     - Webhook missed (listener stopped): the **re-check alone** made it ACTIVE. The late event, delivered afterwards, changed nothing (still one payment row).
     - Race: two hires and a withdraw sent at the same moment → one 201, two 409, one contract, no bid left pending.
     - Fee rounding: $300.50 → $30.05. The dev server serves every new page and both Stripe libraries load.
-  - **Still not tested:** the `?payment=return` redirect. Only payment methods that leave the page use it (cards don't), so it can wait for Slice 10's Playwright test.
+  - **Still not tested:** the `?payment=return` redirect. Only payment methods that leave the page use it (cards don't), so it can wait for Slice 9's Playwright test (Slice 10 before D-018).
 - **Checked in the browser by Claude (Claude in Chrome, 2026-12-11, Harshal watching):** a new job by `employer@`, a bid from `freelancer@` (Asha), and the paths beyond the happy path. Everything behaved as designed.
   - Bid $480 / 5 days → preview "−$48, you receive $432". Hire dialog: $480 / −$48 / $432 / 5 days after funding. "Not yet" closes it and changes nothing.
   - Fund escrow → Stripe's form (Card, Cash App Pay, Amazon Pay). Pay stays disabled until the card is complete. Dark mode while the form is open: Stripe's form turns dark at once.
@@ -202,16 +205,43 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - `stripe listen` sends events in the account's default API version (`2025-02-24.acacia`), while our Stripe library uses `2026-11-18.endive`. That's fine today: the webhook reads only fields that are the same in both (`payment_status`, `client_reference_id`, `payment_intent`, `amount_total`, `currency`). `stripe listen --latest` would send the newest version. For a live webhook endpoint, pick the same API version as the library.
   - Paying without a browser: the E2E script pays sessions the same way the Stripe CLI's own `trigger checkout.session.completed` recipe does (a `tok_visa` card on Stripe's test-only confirm endpoint). That endpoint wants the payer email on the payment method, so the script copies it from the session. This is only for tests: the app's code never does this.
 
-### Slice 6: Real-time chat + in-app notifications
+### Slice 6: Real-time chat (Socket.IO, chat only, D-018, D-019): built, not committed
 
 - **Goal:**
-  - Text-only live chat inside a contract, kept forever, closed to everyone else, and read-only after COMPLETED or CANCELLED.
-  - A notification bell with an unread count, pushed live, for the **5 triggers** in spec §3.11.
-- **Decide first:** Socket.IO (server and client, a new library).
-- **Files likely touched:** schema (`Message`, `Notification`), `sockets/index.ts` (token check at connect, one room per contract), `message.*`, `notification.service.ts` (called from the bid and contract services), frontend `ChatPanel`, `NotificationBell`, `lib/socket.ts`, `MessagesPage`.
-- **How I test:**
-  - In two browsers, messages appear instantly and the history survives a refresh. A third user can't join the room or read the history.
-  - A new bid → the employer's bell goes up without a refresh. Mark as read → it goes down.
+  - Text-only live chat inside a contract, between its employer and its freelancer, from the moment of hire (spec §3.10). Kept forever, closed to everyone else, read-only after COMPLETED or CANCELLED.
+  - The Messages page (sidebar) lists your conversations with the last message and an unread count (D-010, spec §3.10).
+  - No notifications (D-018).
+- **Decided (D-019):** `socket.io` + `socket.io-client` 4.8.4 · send and read over REST; the socket only rings `message:new { contractId }` (no text) and the page fetches again (2A) · the Messages inbox with unread counts (3A) · the socket login check in the handshake: valid token, user exists, not suspended (4A).
+- **Part A (built 2026-12-12), the live chat:**
+  - Backend: the `Message` table (migration `20261212092057_messages`), `GET /api/messages?contractId=` and `POST /api/messages` (only that contract's employer and freelancer: 404 for anyone else, 409 when the contract is closed), `lib/socket.ts` (the one Socket.IO server; each user joins the room `user:<id>`), `authenticateSocket` in `auth.middleware.ts`, `server.ts` (starts it, and closes it on shutdown), `message.*` (routes, controller, service, validator), `routes/index.ts`, `tests/message.test.ts` (26 tests).
+  - Frontend: `vite.config.ts` (proxy `/socket.io`, WebSockets included), `lib/socket.ts` (the one connection), `AppLayout` (connects after login; a ring makes that chat fetch again; every open chat fetches again after a (re)connect and when the browser is back online), `app/api.ts` (`Message` tag), `features/messages/messagesApi.ts` and `ChatPanel.tsx` (the "who calls whom" comment is at its top), `ContractDetailPage` (the chat replaces the placeholder).
+- **Part B (built 2026-12-12), the Messages page:**
+  - Backend, in `message.*`: `GET /api/messages/conversations` (every contract you're on, newest message first; a chat with no messages counts from the hire; each row has the last message and your unread count) and `POST /api/messages/read` (`{ contractId }`: marks the other person's messages read and returns how many; it works on a closed contract too, and it doesn't ring). `contract.service.ts` now exports `contractView` (a one-word change), so the inbox shows the same contract fields as the Contracts page. `tests/message.test.ts` has 35 tests now.
+  - Frontend: `app/api.ts` (`Conversation` tag), `messagesApi.ts` (the 2 new endpoints), `ChatPanel` (marks the chat read while it's open and has unread messages from the other person; scrolls itself into view when the URL ends with `#chat`), `MessagesPage.tsx` (new), `router.tsx` (`/messages`, freelancer and employer only), `AppLayout` (the sidebar link is live; a ring or a reconnect also refreshes the inbox).
+- **Tradeoffs we accepted (D-019):** an open chat counts as read, even in a background tab. The inbox query loads every message of your chats to pick the last one, which is fine while chats are small.
+- **Checked by Claude (2026-12-12):**
+  - Backend: 158 tests pass (8 suites), typecheck and build. Frontend: build, lint (only the known warnings) and format.
+  - Part A live smoke test with Claude's own temporary servers, 22 checks, all passed: a socket with no token or a fake token is refused; one message reaches both employer tabs (one direct, one through the Vite proxy, which upgrades to WebSocket) and the freelancer, as `{ contractId }` only; the outsider `freelancer2@` gets no ring and a 404 when reading or sending; admin 403; no login 401; spaces only and 2001 characters give 400; the text is saved trimmed; messages come oldest first. The 2 test messages were deleted afterwards.
+  - Part B smoke test against Harshal's running servers, on "[E2E] Slice 5 job A" (`employer3@` with Asha), 19 checks, all passed: the inbox lists your chats newest first, with no emails or checkout ids; each message rings both sides; the receiver sees 2 unread and the sender counts none of their own; marking read returns 2, sets `read_at`, doesn't ring, and a second call returns 0; a reply gives the other side 1 unread until they read it; an outsider gets 404 (nothing changes), admin 403, no login 401, a bad id 400.
+  - Browser run in Claude in Chrome as Asha (`freelancer@`), all passed: the Messages link opens the inbox; a message from `employer3@` moved its chat to the top with a 1 badge, without a reload; a row opens the chat scrolled into view and clears the badge; spaces only and 2001 characters can't be sent (red counter, error under the box, Send disabled, Enter blocked); a message that arrives while the chat is open shows at once (line breaks kept) and is marked read; Shift+Enter adds a line, and the inbox then shows "You: …"; a cancelled contract shows "· Cancelled" in the inbox, keeps its history and shows the read-only note; a contract closed while its chat is open gives a toast and switches to read-only (nothing saved); dark mode; logged out, `/messages` goes to `/login`; admin has no Messages link and `/messages` goes to `/dashboard`; no console errors.
+  - Afterwards Claude put everything back (job A is ACTIVE again with its old `updatedAt`; theme and login as before) and deleted all of Claude's test messages. The 6 messages left in the database are Harshal's.
+  - Full browser run 2 (2026-12-12), both sides in the UI at once: Asha on `localhost:5173`, Ravi (`employer@`) on `employer.localhost:5173` (a second name for the same Vite server, so the browser keeps a separate login). 51 checks, 50 passed, 1 failed (the long-word bug below). New ground: the two-user happy path; trim, HTML shown as text, exactly 2000 characters, double Enter; catching up after a lost connection (simulated by disconnecting the page's socket) and after the `online` event; rings reach only the two people (admin and `freelancer2@` got none) and follow a user switch in the same tab; chat on an Awaiting-funding contract; Completed and Cancelled chats; error and loading states (simulated by failing or delaying one request in the page); the empty inbox (`freelancer2@`); phone width (a 390px frame). Contracts restored, all 17 test messages deleted, Harshal's 6 messages untouched (still unread where they were).
+- **Found out (2026-12-12):**
+  - Vite prints `ws proxy error: read ECONNRESET` when a socket is cut instead of closed (a killed process, a backend restart). A normal close (logout) prints nothing. Harmless dev noise.
+  - Bug found in the browser run and fixed (Part A code): the contract page had 181px of empty space at the bottom. The hidden "You:" / name labels for screen readers (`sr-only`, which is `position: absolute`) escaped the chat's scroll box and stretched the page. Fix: the scroll box got `relative` (comment in `ChatPanel.tsx`).
+  - In Claude's browser tool, clicking a header button sometimes jumps the page to the top. That's the tool: a normal load of `/contracts/:id#chat` scrolls to the chat.
+  - **Bug (open, found in browser run 2, waits for Harshal's go):** a word longer than the chat is wide (for example a long link) doesn't wrap. The chat card and the page grow sideways (seen: 3966px, on both sides). Cause: the page grid sizes its column to the longest unbreakable piece, and `wrap-break-word` (`overflow-wrap: break-word`) doesn't count breaks inside a word for that size. Fix: `wrap-anywhere` instead of `wrap-break-word` on the bubble in `ChatPanel.tsx` (one word; Tailwind 4.3.5 has it). The inbox is fine: its preview is cut off with "…".
+- **Not built (later polish):** `design.md` says the contract page splits into Chat / Details tabs on mobile. Today the chat is a card under the details on every screen size.
+- **How I test Slice 6 (the checklist, now):**
+  - Run `npm run dev` in `backend/` and in `frontend/`. Use two different browsers, or one normal and one private window: tabs of the same browser share one login.
+  - Window 1: `employer@`. Window 2: `freelancer@` (Asha). Both open "[E2E] Webhook check 1" (Contracts → Active tab).
+  - Send from one window: it shows in the other within a second, without F5. Enter sends, Shift+Enter adds a new line. Your messages are on the right in green, theirs on the left. After F5 the history is still there.
+  - Paste more than 2000 characters: the counter turns red, an error shows under the box, and Send is disabled.
+  - Window 2: DevTools → Network → Offline. Send from window 1. Set window 2 back to "No throttling": the message appears within a few seconds.
+  - Inbox: window 2 opens Messages in the sidebar. Send 2 messages from window 1: "[E2E] Webhook check 1" moves to the top with a green 2, without F5. Click the row: the chat opens scrolled into view; back on Messages, the badge is gone. When the last message is yours, the row says "You: …".
+  - A third user (`freelancer2@`) opening the same contract URL sees "This contract doesn't exist or isn't yours.", and the chat isn't on their Messages page.
+  - Log in as `admin@`: there is no Messages link, and typing `/messages` opens the dashboard.
+  - Optional, read-only: in Prisma Studio set that contract's status to CANCELLED, press F5: the send box is replaced by "This contract is cancelled, so the chat is read-only.", and its inbox row says "· Cancelled". Set it back to ACTIVE afterwards.
 
 ### Slice 7: Deliver → approve → payout + 7-day auto-release
 
@@ -226,29 +256,23 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - Set the dev delay to 2 minutes: auto-release fires once, and does nothing if you already approved.
   - Unit tests for every contract transition (allowed and blocked). The books balance.
 
-### Slice 8: Cancellation + disputes (admin decides)
+### Slice 8: Cancellation + disputes + admin panel (the old Slices 8 and 9, merged by D-018)
 
 - **Goal:**
   - Cancel: either side while AWAITING_FUNDING (no money). The freelancer while ACTIVE or DELIVERED (full refund).
   - Either side opens a dispute (reason) → DISPUTED, and auto-release stops.
-  - The admin sees a simple dispute queue and chooses **Release** or **Refund** with a note.
-- **Files likely touched:** schema (`Dispute`), `contract.service.ts` (cancel), `payment.service.ts` (refund), `dispute.*` (open + admin decide), frontend `ContractDetailPage` (Cancel / Open dispute), `AdminDisputesPage`.
+  - The admin panel: overview (counts), a dispute queue where the admin chooses **Release** or **Refund** with a note, lists of users, jobs and contracts (with their payments), suspend and unsuspend a user, and reading the chat of a disputed contract.
+- **Files likely touched:** schema (`Dispute`), `contract.service.ts` (cancel), `payment.service.ts` (refund), `dispute.*` (open + admin decide), `admin.*` (lists, suspend), `message.service.ts` (the admin reads a disputed chat), frontend `ContractDetailPage` (Cancel / Open dispute), `features/admin/*` pages (overview, disputes, users, contracts), `AppLayout` (admin links).
 - **How I test:**
   - Cancelling an unfunded contract makes no Stripe call, and the job becomes CANCELLED. The freelancer cancels a funded contract → the refund appears in Stripe once only. The employer can't cancel a funded contract → 403.
   - Open a dispute → no auto-release, even with the short dev delay.
   - The admin releases → transfer, COMPLETED. The admin refunds → refund, CANCELLED. A non-admin calling decide → 403. Deciding twice → 409.
-
-### Slice 9: Admin panel
-
-- **Goal:** the admin overview (counts), lists of users, jobs and contracts (with their payments), suspend and unsuspend a user, and reading the chat of a disputed contract.
-
-- **Files likely touched:** `admin.*`, `auth.middleware.ts` (no change expected), frontend `features/admin/*` pages.
-- **How I test:**
   - A non-admin → 403 on every admin route.
-  - Suspend a user → they can't log in, and their open tab is logged out on the next request. Unsuspend → login works.
+  - Suspend a user → they can't log in, their open tab is logged out on the next request, and their live chat connection is closed. Unsuspend → login works.
   - The admin can read a disputed contract's chat, but not a non-disputed one.
+- If it's too big to test in one sitting, split it again (D-007): cancel + disputes first, then the admin lists + suspend.
 
-### Slice 10: Playwright end-to-end test + books check + polish
+### Slice 9: Playwright end-to-end test + books check + polish (was Slice 10, D-018)
 
 - **Goal:** a Playwright test of the full happy path. An admin "books check" page that flags any contract that breaks invariant 3 (spec §8). Login rate limiting. A README demo script.
 - **After the MVP:** deployment + CI/CD (GitHub Actions). Pick the hosting first, from the 2026-12-10 deployment notes.
@@ -277,6 +301,12 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - Q2 (is coming back from Stripe onboarding proof that it's finished?): half. It's not proof, but the webhook isn't the only way to know: the backend can also **ask Stripe** (`accounts.retrieve`), which is what "Check again" does.
   - Q3 (the three money moves) was skipped: **charge** (the employer's card → the platform balance; this is the escrow), **transfer** (platform → the freelancer's Stripe account, price − 10%), **payout** (Stripe → the freelancer's bank, done by Stripe).
   - Asked after testing: why 6 rows for one onboarding? Stripe sends `account.updated` for **every change** on the account, and each event has its own id. `processed_stripe_events` answers "which events did I already apply?" (one row per event: the **idempotent consumer** pattern). The current state lives in `freelancer_profiles.payouts_ready` (one row per freelancer).
+- **Learning gaps from the Slice 4–5 quiz (2026-12-12), to review:**
+  - The money moves (2nd time missed): the **charge** is from the employer's card, not the freelancer's. The **payout** (Stripe → the freelancer's bank) is done by Stripe.
+  - "Payouts ready" (`refresh-status` + `account.updated`) is about freelancer onboarding, not about contract funding.
+  - A transaction gives all-or-nothing. It does **not** stop check-then-write races under Postgres's default isolation (READ COMMITTED), but a conditional update does.
+  - The page shows "Escrow funded" because of the RTK Query tag refetch, not because of `refreshPayment`'s return value.
+  - Status codes (400/401/403/404/409/500) and the raw-body signature reason.
 - `npm audit` in the backend shows 4 "high" issues inside **Prisma 6's CLI tooling** (`effect`, `deepmerge-ts`). The fix is Prisma 7, which we chose not to use. They're not in our request code. Re-check when upgrading.
 - `npm audit` also shows "moderate" issues in Jest's dev-only dependencies (`minimatch`). These are dev tools only.
 - The backend uses TypeScript 5.9 because `ts-jest` doesn't support TypeScript 7 yet. The frontend uses TypeScript 7 from the Vite template.
@@ -290,6 +320,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 - The job page's right column is no longer sticky: with the bid form it can be taller than the screen, and a sticky column would hide the "Send bid" button.
 - The landing page FAQ "Can a project be cancelled?" still says one side requests and the other accepts. Spec v2 has no cancellation requests (only the freelancer cancels a funded contract). Fix it with Slice 8.
 - The Contracts tabs don't show DELIVERED or DISPUTED contracts yet. Slices 7 and 8 decide where they go.
+- The dashboard checklist still labels admin tools "Slice 9" (`DashboardPage.tsx`). Since D-018 that's Slice 8. That slice replaces the item anyway.
 - A payment that arrives for a contract that is no longer awaiting funding is only **logged** ("refund it") in the backend terminal. Slice 8 automates refunds (D-016). It should not happen: there is only one payable session per contract.
 - **Test data from Claude's E2E run (2026-12-11):** 3 jobs named "[E2E] Slice 5 job A/B/C" by `employer3@`, with bids from `freelancer@` and `freelancer3@`. Contracts A ($450), B ($300.50) and C ($200, paid in Claude's browser check after the D-017 move) are ACTIVE and paid in the Stripe sandbox. Only OPEN jobs can be deleted in the app, so to remove them use Prisma Studio: payments first, then contracts, then the jobs (their bids go with them).
 - **Test data from Claude's webhook check and browser test (2026-12-11), all by `employer@` with `freelancer@` (Asha) hired:** "[E2E] Webhook check 1" and "2" ($250 each) and "[Browser test] Escrow checkout page for a SaaS app" ($480) are ACTIVE and paid. "[Browser test] Two bids: hire one, the other is not selected" ($290) is AWAITING_FUNDING on purpose (step 2 of "In progress"); `freelancer3@`'s bid on it is Not selected. Remove them the same way.
@@ -298,6 +329,11 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - The Contracts page always opens on "Awaiting funding", even when that tab is empty and there are Active contracts. Idea: open the first tab that has contracts, or show a count on each tab.
   - On the employer's own job page and its bids page, the sidebar highlights "Browse jobs", not "My jobs" (both URLs start with `/jobs/`).
   - The dashboard stat cards still show 0. That's planned ("Real numbers arrive with later slices", `design.md`).
+- **Small points from the Slice 6 browser run 2 (2026-12-12), not fixed:**
+  - If you scroll up to read old messages and a new one arrives, the list jumps to the bottom (the chat scrolls down on every new message). Idea: only scroll when you're already near the bottom.
+  - A message from an earlier year shows its time without the year ("3 Jun, 09:05"), and chats are kept forever.
+  - After a logout, the next login goes back to the page the previous user was on (without `#chat`). Not chat code: it's the login redirect.
+  - React prints "Encountered a script tag while rendering React component" once per full page load, on every page (also `/dashboard`). It comes from the `next-themes` inline script in `ThemeProvider` (Slice 2), not from the chat. Dev-only; the theme works. Look at it in a separate task.
 - In development, a duplicate Stripe event prints a red `prisma:error ... Unique constraint failed on the fields: (\`id\`)` in the backend terminal. That's expected: it's the database refusing the second copy (D-015), and our code then answers 200.
 - **Open choice from Slice 4 (Harshal hasn't picked yet):** the webhook trusts the copy of the account inside each event, but Stripe doesn't promise event order (E16). Options:
   1. Keep it as it is (current).
@@ -317,5 +353,6 @@ See README "Getting started". Short version: create the DB `freelancehub` in pgA
 ## Branch / last commit
 
 - Branch: `feature`. All slices are committed here (one or more commits per slice, no per-slice branches). `main` is untouched.
-- Last commit: `30a4cd4 complete stripe escrow funding` (Slice 5 and the docs). Not committed yet: the D-017 move (`FundEscrowCard.tsx`, flow comments).
-- GitHub: `origin/feature` is at `30a4cd4` (pushed).
+- Last commit: `17d2dd1 refactored the code` (the D-017 move + docs). Before it: `30a4cd4` (Slice 5).
+- GitHub: `origin/feature` is at `17d2dd1` (pushed).
+- Not committed yet: the docs update (the Slice 4–5 quiz notes and the plan change, D-018) and Slice 6 (Parts A and B: code, migration, D-019).

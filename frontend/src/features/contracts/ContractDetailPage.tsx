@@ -3,7 +3,6 @@ import {
   CheckIcon,
   HourglassIcon,
   MapPinIcon,
-  MessageSquareIcon,
   ShieldCheckIcon,
   UserIcon,
   type LucideIcon,
@@ -20,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useGetMeQuery } from '@/features/auth/authApi';
 import { formatDeliveryDays } from '@/features/bids/bidsApi';
 import { formatCents, JOB_CATEGORIES } from '@/features/jobs/jobsApi';
+import ChatPanel from '@/features/messages/ChatPanel';
 import type { ApiError } from '@/lib/axios';
 import { cn, getCloudinaryThumbnail } from '@/lib/utils';
 import FundEscrowCard from './FundEscrowCard';
@@ -312,10 +312,7 @@ export default function ContractDetailPage() {
               {contract.job.description}
             </p>
           </div>
-          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-            <MessageSquareIcon className="size-6" />
-            <p>Chat with {otherName} arrives in the next update.</p>
-          </div>
+          <ChatPanel contract={contract} isEmployer={isEmployer} />
         </div>
 
         <div className="space-y-4">

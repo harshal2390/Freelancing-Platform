@@ -1,6 +1,6 @@
 # FreelanceHub — Product Spec (MVP)
 
-> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014). Stripe onboarding and bid details added 2026-12-11 (D-015). Hiring and escrow funding details added 2026-12-11 (D-016).
+> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014). Stripe onboarding and bid details added 2026-12-11 (D-015). Hiring and escrow funding details added 2026-12-11 (D-016). Notifications removed on 2026-12-12: Socket.IO is for chat only (D-018). Chat details added 2026-12-12 (D-019).
 > Tech stack and decisions: see [decisions.md](decisions.md).
 > Purpose: a working, portfolio-grade prototype that shows real-world engineering (escrow payments, real-time chat, roles) for junior software developer interviews.
 
@@ -153,18 +153,16 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
 - Chat exists **only inside a contract**, between its employer and freelancer, from the moment the contract is created. There is no chat before hiring.
 - **Text only** (1–2000 characters). No files in chat.
 - Messages are real-time and kept **forever**. After the contract is `COMPLETED` or `CANCELLED`, the chat is read-only.
-- An admin can read the chat of a **disputed** contract.
+- The chat sits on the contract page. The **Messages** page lists your conversations (every contract you are part of), newest message first (a chat with no messages yet counts from the hire), with the last message and an **unread count**; a row opens the chat on the contract page. Opening a chat marks the other person's messages as read. These counts are not notifications (there are none, §3.11).
+- No typing indicator, online status or "Seen" ticks.
+- An admin can read the chat of a **disputed** contract (Slice 8).
+- How it works (D-019): reading and sending are normal API calls. A socket only tells both browsers "this chat has a new message", and they reload it.
 
-### 3.11 Notifications
+### 3.11 Notifications: none (D-018)
 
-- **In-app only** (a bell with an unread count, pushed live). No email or SMS.
-- **5 triggers:**
-  1. New bid → the employer.
-  2. Hired (bid accepted) → the freelancer.
-  3. Contract funded → the freelancer.
-  4. Work delivered → the employer.
-  5. Money released or refunded (including after a dispute decision) → both sides.
-- New chat messages show as an unread count in the chat, not as notifications.
+- Removed on 2026-12-12. There are **no notifications**: no bell, no email, no SMS.
+- People see what changed (a new bid, a hire, funding, delivery, a payout) when they open or refresh the page.
+- Socket.IO is used **only for chat** (§3.10).
 
 ### 3.12 Admin panel
 
@@ -187,6 +185,7 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
 - A wallet or stored balance for freelancers, and a wallet history screen for employers
 - File uploads other than the profile photo and the job cover image (no PDFs, no chat files, no portfolio files: portfolio uses links)
 - Any email or SMS (verification, notifications), "forgot password"
+- In-app notifications (a bell or alerts): removed on 2026-12-12 (D-018)
 - Refresh tokens and "log out of all devices"
 - Employers searching for and inviting freelancers directly
 - Blocking contact details in chat
@@ -210,10 +209,9 @@ Money is always stored as **whole-number cents** (`Int`). All times are stored i
 | **Payment** ✅              | contract, type (CHARGE / TRANSFER / REFUND), amount (cents), Stripe reference id (unique, `pi_…` for a charge), status (PENDING / SUCCEEDED / FAILED), created_at. Written when Stripe confirms money moved (D-016)                                                    |
 | **Dispute**                 | contract, opened_by, reason, status (OPEN / RESOLVED), outcome (RELEASE / REFUND), admin note, resolved_by, resolved_at                                                                                                                                                |
 | **ProcessedStripeEvent** ✅ | Stripe event id (primary key), type, processed_at: each Stripe event is handled once only                                                                                                                                                                              |
-| **Message**                 | contract, sender, text, sent_at, read_at                                                                                                                                                                                                                               |
-| **Notification**            | user, type, text, link, read flag, created_at                                                                                                                                                                                                                          |
+| **Message** ✅              | contract, sender, text (1–2000, saved trimmed), read_at (empty = the other person hasn't opened it), created_at (the send time). No receiver: it's the other person on the contract (D-019)                                                                            |
 
-The `CancellationRequest` table from v1 was removed (§3.8 needs no request records). The platform's commission isn't a Stripe payment: it is the contract's `freelancer fee`.
+The `CancellationRequest` table from v1 was removed (§3.8 needs no request records). The `Notification` table was removed with notifications (D-018). The platform's commission isn't a Stripe payment: it is the contract's `freelancer fee`.
 
 ---
 
@@ -277,7 +275,7 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
   - Refund.
 - **Manual checklist:** happy path (§6.1), auto-release, freelancer cancel, dispute → admin release, dispute → admin refund, declined card.
 - **Real-time chat:** two browsers messaging inside the same contract, and an outsider being blocked.
-- **Playwright** (Slice 10): the full happy path.
+- **Playwright** (Slice 9): the full happy path.
 
 **Critical invariants (confirmed):**
 
@@ -303,8 +301,10 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
 | 2026-12-10 | Profile photo + job cover image through **Cloudinary** signed uploads (D-014) |
 | 2026-12-11 | Stripe Connect onboarding, webhook base, bids, bidder profile page (D-015)    |
 | 2026-12-11 | Hire → contract → fund escrow with the Payment Element (D-016)                |
+| 2026-12-12 | No notifications; Socket.IO for chat only; Slices 8 + 9 merged (D-018)        |
+| 2026-12-12 | Chat: REST + a socket "doorbell", inbox with unread counts (D-019)            |
 
-D-012 in short: US/USD only. No job deadline (contract due date only). Job states OPEN / IN_PROGRESS / COMPLETED / CANCELLED, with edit and delete while OPEN. Everyone browses jobs. Employers see bidders' profiles only. A complete profile is needed to bid. Bids can't be edited, only withdrawn. No hourly rate. No "request changes". A dispute is decided by the admin (release or refund, no split). Only the freelancer can cancel after funding. Freelancer fee 10% only, and the platform pays Stripe's fees. 5 notification triggers. Text-only chat. Search by title + skills. (Images were later added by D-014: only a profile photo and a job cover image.)
+D-012 in short: US/USD only. No job deadline (contract due date only). Job states OPEN / IN_PROGRESS / COMPLETED / CANCELLED, with edit and delete while OPEN. Everyone browses jobs. Employers see bidders' profiles only. A complete profile is needed to bid. Bids can't be edited, only withdrawn. No hourly rate. No "request changes". A dispute is decided by the admin (release or refund, no split). Only the freelancer can cancel after funding. Freelancer fee 10% only, and the platform pays Stripe's fees. 5 notification triggers (removed later by D-018). Text-only chat. Search by title + skills. (Images were later added by D-014: only a profile photo and a job cover image.)
 
 ## 10. Open questions
 

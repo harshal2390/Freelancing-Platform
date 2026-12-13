@@ -40,6 +40,7 @@ model User {
   bids                Bid[] // as a freelancer
   employerContracts   Contract[]         @relation("EmployerContracts")
   freelancerContracts Contract[]         @relation("FreelancerContracts")
+  messages            Message[] // chat messages this user sent (Slice 6)
 
   @@map("users")
 }
@@ -209,6 +210,7 @@ model Contract {
   employer   User      @relation("EmployerContracts", fields: [employerId], references: [id])
   freelancer User      @relation("FreelancerContracts", fields: [freelancerId], references: [id])
   payments   Payment[]
+  messages   Message[] // the contract's chat (Slice 6)
 
   @@index([employerId])
   @@index([freelancerId])
@@ -229,4 +231,23 @@ model Payment {
 
   @@index([contractId])
   @@map("payments")
+}
+
+// ---------- Slice 6: real-time chat (D-019) ----------
+
+/// One chat message. The contract is the conversation: its employer and its freelancer.
+/// There is no receiver column: the receiver is always the other person on the contract.
+model Message {
+  id         String    @id @default(uuid()) @db.Uuid
+  contractId String    @map("contract_id") @db.Uuid
+  senderId   String    @map("sender_id") @db.Uuid
+  text       String // 1-2000 characters, saved trimmed (spec §3.10)
+  readAt     DateTime? @map("read_at") // null = the other person hasn't opened it yet
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  contract Contract @relation(fields: [contractId], references: [id])
+  sender   User     @relation(fields: [senderId], references: [id])
+
+  @@index([contractId, createdAt]) // one chat's messages, in order
+  @@map("messages")
 }
