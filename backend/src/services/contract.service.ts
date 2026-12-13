@@ -35,7 +35,7 @@ const withJobAndParties = {
 } satisfies Prisma.ContractInclude;
 
 /** What the API sends for a contract. The Checkout Session id stays in the backend. */
-const contractView = {
+export const contractView = {
   omit: { checkoutSessionId: true },
   include: withJobAndParties,
 } satisfies Prisma.ContractDefaultArgs;

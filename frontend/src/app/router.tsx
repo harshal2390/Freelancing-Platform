@@ -17,6 +17,7 @@ import JobFormPage from '@/features/jobs/JobFormPage';
 import JobListPage from '@/features/jobs/JobListPage';
 import MyJobsPage from '@/features/jobs/MyJobsPage';
 import LandingPage from '@/features/landing/LandingPage';
+import MessagesPage from '@/features/messages/MessagesPage';
 import PayoutsPage from '@/features/payouts/PayoutsPage';
 import FreelancerProfilePage from '@/features/profile/FreelancerProfilePage';
 import ProfilePage from '@/features/profile/ProfilePage';
@@ -129,6 +130,7 @@ export const router = createBrowserRouter([
               { path: '/profile', element: <ProfilePage /> },
               { path: '/contracts', element: <ContractListPage /> },
               { path: '/contracts/:id', element: <ContractDetailPage /> },
+              { path: '/messages', element: <MessagesPage /> },
             ],
           },
         ],

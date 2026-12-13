@@ -68,6 +68,7 @@
 - Why: Fewer, bigger steps that are still each testable end to end. One naming style makes the code easy to read in interviews.
 - Tradeoff I accept: Each slice is larger and takes longer to review.
 - Revisit if: A slice gets too big to test in one sitting. Then split it.
+- Changed 2026-12-12 (D-018): Slices 8 and 9 were merged, so the MVP has **9 slices**. The old Slice 10 is now Slice 9.
 
 ## D-008: Libraries for auth, validation, frontend state and forms (2026-12-09)
 
@@ -82,10 +83,10 @@
 
 - Chosen:
   - No email sending at all (no verification, no password reset, no notifications by email). No "forgot password".
-  - One role per account (Freelancer or Employer). Admins are created by a seed script (Slice 9), never through signup.
+  - One role per account (Freelancer or Employer). Admins are created by a seed script (Slice 9; Slice 8 since D-018), never through signup.
   - Backend tests **mock Prisma** (no test database).
 - Why: Smaller scope for the MVP. Tests run anywhere without PostgreSQL.
-- Tradeoff I accept: Mocked tests can miss real SQL or constraint bugs. Keep checking new queries by hand (Prisma Studio) and in the Playwright test (Slice 10).
+- Tradeoff I accept: Mocked tests can miss real SQL or constraint bugs. Keep checking new queries by hand (Prisma Studio) and in the Playwright test (Slice 10; Slice 9 since D-018).
 - Revisit if: A DB bug slips past the mocked tests. Then add a separate test database.
 
 ## D-010: Simpler code structure, axios, toasts and the design system (2026-12-09)
@@ -132,7 +133,7 @@
   - **Dispute:** either side opens one, and the admin decides release or refund. No split, no negotiation window.
   - **Cancellation:** either side before funding. After funding, only the freelancer (full refund). No `CancellationRequest` table.
   - **Fee:** only the freelancer pays, 10% (`PLATFORM_FEE_PERCENT`). The platform absorbs Stripe's processing fee.
-  - 5 notification triggers. Text-only chat. No uploads in the MVP (links only). Search by title + skills.
+  - 5 notification triggers (removed by D-018). Text-only chat. No uploads in the MVP (links only). Search by title + skills.
   - No timers except the 7-day auto-release (plus retrying failed payouts in the same check).
 - Why: Fewer states and payment paths mean fewer bugs around money, and code Harshal can fully explain. The interview story stays: escrow, the state machine, webhooks, idempotency, real-time chat.
 - Tradeoff I accept: Less realistic dispute handling (no partial payouts). Employers can't cancel a funded contract on their own. The landing page fee example (5% / 10%) must be changed to "10% freelancer fee" (in Slice 5).
@@ -213,7 +214,7 @@
   - **The Checkout Session:** `ui_mode: 'elements'`, `mode: 'payment'`, one line item "Escrow: <job title>" priced from our DB (USD), `customer_email` = the employer's account email (Stripe needs a payer email; it only goes to Stripe), `client_reference_id` = contract id, `payment_intent_data.transfer_group` = contract id (links the charge to Slice 7's transfer), `return_url` = `<FRONTEND_URL>/contracts/<id>?payment=return` (only for payment methods that redirect), Stripe's default 24 h expiry, `integration_identifier` (a fixed label for Stripe's reports). No `payment_method_types`: the Dashboard decides the methods.
   - **Paying again:** the endpoint returns the client secret of the saved session while it's open (no second session). After it expires, or a bank payment fails, it creates a new one. If the saved session is already paid, it funds the contract and answers 409; if a bank payment is still processing, 409. The idempotency key is `checkout-<contractId>-<previous session id or "first">`, so two clicks or two tabs get the same session and the employer can't pay twice.
   - **`fundContractFromSession`:** only when `payment_status` is `paid`, the contract (from `client_reference_id`) exists, and amount and currency match. Then `AWAITING_FUNDING → ACTIVE` with `fundedAt` = now and `dueAt` = now + delivery days (conditional update), and the `CHARGE` payment row. 0 rows changed → nothing more (the other path won). A payment for a contract that is no longer awaiting funding is logged for a manual refund (Slice 8 automates refunds).
-  - **Webhook:** each handled event is still processed once (D-015). A failed bank payment changes nothing in our DB (E6), so `async_payment_failed` waits for notifications (Slice 6). Local: `stripe listen --events "account.updated,checkout.session.completed,checkout.session.async_payment_succeeded" --forward-to localhost:4000/api/stripe/webhook`.
+  - **Webhook:** each handled event is still processed once (D-015). A failed bank payment changes nothing in our DB (E6), so `async_payment_failed` isn't handled. (It was meant for a Slice 6 notification. There are none since D-018: the employer sees the contract still awaiting funding and pays again.) Local: `stripe listen --events "account.updated,checkout.session.completed,checkout.session.async_payment_succeeded" --forward-to localhost:4000/api/stripe/webhook`.
   - **Frontend:** Hire opens a confirm dialog with the breakdown, then goes to the contract page. The employer sees the breakdown, then "Fund escrow" shows the Payment Element and a "Pay $X" button (`checkout.confirm({ redirect: 'if_required' })`), then the page asks the backend to check the payment. New pages `/contracts` (tabs: Awaiting funding · Active · Completed · Cancelled) and `/contracts/:id` (escrow tracker, payment summary, due date + Overdue badge). Landing page fees: 10% freelancer fee only. Importing `@stripe/stripe-js` loads Stripe's script on every page (the library's default, which Stripe recommends for fraud detection); `@stripe/stripe-js/pure` would load it only when paying. The page creates Stripe.js only with a `pk_test_` key, otherwise it shows a setup note.
 - Why: The Payment Element keeps the employer on our page while card details still go only to Stripe. One idempotent fund function with a conditional update means the webhook and the page can both run it, even at once, and money is recorded once. A transaction with conditional updates stops double hires without extra locks or tables.
 - Tradeoff I accept: two more frontend libraries and a publishable key to manage. We hold the money in the platform's balance (D-004), so Slice 8 must refund any payment that arrives for a contract that can't use it. Test charges land in Stripe's pending balance, which Slice 7's transfers must plan for.
@@ -227,3 +228,46 @@
 - Why: all of the browser's Stripe code is in one file and the page file has none, so each file is easier to read and the payment flow has one place to start from.
 - Tradeoff I accept: an exception to "extract only when reused" (CLAUDE.md, D-010): the card is used in one place only.
 - Revisit if: Slice 7 adds the deliver and release cards. Decide then whether they follow the same pattern.
+
+## D-018: Plan change: no notifications, Socket.IO for chat only, Slices 8 and 9 merged (2026-12-12)
+
+- Problem: Slice 6 had two features: real-time chat and in-app notifications (a bell with 5 triggers, spec §3.11). Notifications would add a table, a bell and live pushes, plus calls from the bid, contract and payment code. The build plan also had 10 slices.
+- Options: A) keep chat and notifications in Slice 6 / B) chat only, no notifications.
+- Chosen by Harshal: **B**, and two slices merged:
+  - **No notifications at all:** no bell, no `Notification` table, no triggers, and still no email or SMS. People see a change (a new bid, a hire, funding, delivery, a payout) when they open or refresh the page.
+  - **Socket.IO is used only for chat** (Slice 6). The details are decided in the Slice 6 plan.
+  - **Slices 8 and 9 merged** into "Slice 8: cancellation + disputes + admin panel". The old Slice 10 (Playwright, books check, polish) is now **Slice 9**, so the MVP has **9 slices** (D-007 said 10).
+- Why: a smaller Slice 6 with one real-time feature that Harshal can fully own and explain. The interview story stays: escrow, the state machine, webhooks, idempotency, real-time chat. The dispute queue is the admin's main job, so disputes and the admin panel fit in one slice.
+- Tradeoff I accept:
+  - Nobody is alerted to anything: users open a page to see news.
+  - `checkout.session.async_payment_failed` stays unhandled. A failed bank payment changes nothing in our DB (E6). The employer sees the contract still "Awaiting funding" and pays again (the checkout endpoint already makes a new session after a failed payment).
+  - The merged Slice 8 is big (refunds, disputes, admin lists, suspend). If it can't be tested in one sitting, split it again (D-007).
+- Revisit if: users need alerts after the MVP. Notifications could then reuse the chat's Socket.IO connection.
+
+## D-019: Slice 6: real-time chat with a socket "doorbell" (2026-12-12)
+
+- Problem: The two sides of a contract need live, text-only chat, kept forever and closed to everyone else (spec §3.10). The browser must hear about a new message without asking again and again. Socket.IO is a new library, and a socket needs its own login check.
+- Choices made by Harshal:
+  1. **Library:** `socket.io` 4.8 (backend) and `socket.io-client` 4.8 (frontend), the Socket.IO named in D-001. Plain `ws` would mean building reconnects, rooms and the login step by hand. Server-Sent Events can't send our `Authorization` header.
+  2. **REST for the data, the socket only rings a doorbell.** Reading and sending are normal REST calls (route → controller → service, `requireAuth`, zod, Supertest tests). After a message is saved, the server emits `message:new { contractId }` to both people's own rooms (`user:<id>`), and their browsers reload the chat through RTK Query (tag invalidation). Options rejected: (B) push the whole message and edit the RTK cache, (C) send over the socket with acks and one room per contract, (D) socket only, with no chat REST endpoints.
+  3. **Inbox with unread counts:** each message has `read_at` (empty = the other person hasn't opened it). The chat marks the other person's messages read when it shows them. The Messages page lists your conversations with the last message and an unread count. Options rejected: (B) an inbox without counts, (C) no inbox.
+  4. **Socket login: the token goes in the handshake's `auth` field.** `authenticateSocket` (next to `requireAuth`) verifies the JWT and re-reads the user (missing or suspended → refused), once per connection. Options rejected: the token in the URL (URLs end up in logs), a cookie (we have none, D-003).
+- Defaults (agreed with the plan):
+  - **Table `messages`:** `id`, `contract_id`, `sender_id`, `text` (1–2000 characters, saved trimmed), `read_at` (nullable), `created_at`, and an index on (`contract_id`, `created_at`). No receiver column: a contract has exactly two people. Foreign keys are `RESTRICT`, like payments.
+  - **API** (only a contract's employer and freelancer; anyone else 404; admins 403 until Slice 8): `GET /api/messages?contractId=` (every message, oldest first) and `POST /api/messages` `{ contractId, text }` (201, then the doorbell; 409 once the contract is COMPLETED or CANCELLED). Part B adds `GET /api/messages/conversations` and `POST /api/messages/read` `{ contractId }`.
+  - The closed check is check-then-write, like jobs (D-013): a message that slips in as the contract closes is harmless, unlike money.
+  - The socket server lives in `lib/socket.ts` (like `lib/stripe.ts`) and shares port 4000 with Express. Services call `emitToUsers(userIds, event, data)`, which does nothing when the socket server isn't started (tests).
+  - **Frontend:** one connection in `lib/socket.ts` (it doesn't connect by itself, and it sends the current token on every connect). `AppLayout` connects while you're logged in and disconnects on logout. On a ring it invalidates that chat's tag. On every `connect` (also after a reconnect) and when the browser is back online, it invalidates all chats, because rings sent while offline are lost and fetches fail while offline. Vite forwards `/socket.io` with `ws: true`. `ChatPanel.tsx` has its own file (the D-017 pattern: the contract page is already long). No badge in the sidebar or header (D-018).
+  - Messages are plain text rendered by React (never HTML).
+  - Built in two parts with a checkpoint: Part A = the live chat on the contract page, Part B = the inbox and unread counts.
+  - **Inbox (Part B):** each row is the contract with the same public details as the contract pages (`contractView`: no emails, no Checkout Session id), its last message and the unread count (the other person's messages without `read_at`). The most recent chat first; a chat with no messages counts from the hire. A row opens `/contracts/:id#chat`. A ring also invalidates the `'Conversation'` tag, so an open inbox updates live.
+  - **Mark read:** `ChatPanel` calls `POST /api/messages/read` whenever it shows an unread message from the other person: when it opens, and again when a new one arrives while it's open. It marks only the other person's messages, also on closed contracts, and rings no one.
+  - Tests: Supertest with Prisma and `lib/socket` mocked. The socket login check is tested with fake socket objects (no extra library).
+- Why: Only the socket is new; everything else reuses what Slices 2–5 built and tested. The socket never carries message text, so it can't show anyone data that the REST access check didn't allow. The chat still loads and sends while the socket reconnects.
+- Tradeoff I accept:
+  - One extra GET per message in each open chat, and it reloads the whole history (fine for small chats).
+  - A socket opened before a suspension keeps getting rings (contract ids, no text) until it disconnects. Slice 8 closes it when the admin suspends the user.
+  - A socket whose token expires stays open until the next REST call logs the user out.
+  - A chat that is open counts as read, even in a background tab.
+  - The inbox query loads every message of your chats to pick the last one (Prisma), which is fine while chats are small.
+- Revisit if: chats get long (then page the history, or push the message itself, option B).

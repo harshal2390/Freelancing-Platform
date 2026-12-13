@@ -17,9 +17,10 @@ import {
   WalletIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router';
 import { toast } from 'sonner';
+import { baseApi } from '@/app/api';
 import { useAppDispatch } from '@/app/store';
 import { getInitials, Logo, ThemeToggle } from '@/components/shared';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -36,6 +37,7 @@ import {
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useGetMeQuery, type User, type UserRole } from '@/features/auth/authApi';
 import { loggedOut } from '@/features/auth/authSlice';
+import { socket } from '@/lib/socket';
 import { cn, getCloudinaryThumbnail } from '@/lib/utils';
 
 interface NavItem {
@@ -50,7 +52,7 @@ const NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: 'Find work', icon: SearchIcon, to: '/jobs' },
     { label: 'My bids', icon: SendIcon, to: '/my-bids' },
     { label: 'Contracts', icon: FileTextIcon, to: '/contracts' },
-    { label: 'Messages', icon: MessageSquareIcon },
+    { label: 'Messages', icon: MessageSquareIcon, to: '/messages' },
     { label: 'Payouts', icon: WalletIcon, to: '/payouts' },
     { label: 'Profile', icon: UserIcon, to: '/profile' },
   ],
@@ -59,7 +61,7 @@ const NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: 'My jobs', icon: BriefcaseIcon, to: '/my-jobs' },
     { label: 'Browse jobs', icon: SearchIcon, to: '/jobs' },
     { label: 'Contracts', icon: FileTextIcon, to: '/contracts' },
-    { label: 'Messages', icon: MessageSquareIcon },
+    { label: 'Messages', icon: MessageSquareIcon, to: '/messages' },
     { label: 'Profile', icon: UserIcon, to: '/profile' },
   ],
   ADMIN: [
@@ -135,6 +137,30 @@ export default function AppLayout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(
     () => localStorage.getItem(SIDEBAR_STORAGE_KEY) !== 'false',
   );
+
+  // The chat doorbell (D-019, flow in ChatPanel.tsx): connected while you're logged in
+  // (this layout unmounts on logout). A ring `message:new { contractId }` makes that chat and
+  // the Messages page fetch again; the ring itself holds no text.
+  useEffect(() => {
+    const refetchChat = ({ contractId }: { contractId: string }) =>
+      dispatch(baseApi.util.invalidateTags([{ type: 'Message', id: contractId }, 'Conversation']));
+    // Catching up: rings sent while you were offline are lost, and a fetch fails while you're
+    // offline. So every open chat fetches again when the socket (re)connects (`connect` also
+    // fires after each reconnect) and when the browser is back online.
+    const refetchAllChats = () =>
+      dispatch(baseApi.util.invalidateTags(['Message', 'Conversation']));
+    socket.on('message:new', refetchChat);
+    socket.on('connect', refetchAllChats);
+    window.addEventListener('online', refetchAllChats);
+    socket.connect();
+    return () => {
+      socket.off('message:new', refetchChat);
+      socket.off('connect', refetchAllChats);
+      window.removeEventListener('online', refetchAllChats);
+      socket.disconnect();
+    };
+  }, [dispatch]);
+
   if (!user) return null; // ProtectedRoute only renders this once the user is loaded
 
   const logOut = () => {

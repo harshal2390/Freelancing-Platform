@@ -4,6 +4,7 @@ import authRoutes from './auth.routes';
 import bidRoutes from './bid.routes';
 import contractRoutes from './contract.routes';
 import jobRoutes from './job.routes';
+import messageRoutes from './message.routes';
 import stripeRoutes from './stripe.routes';
 import uploadRoutes from './upload.routes';
 
@@ -27,5 +28,6 @@ router.use('/uploads', uploadRoutes);
 router.use('/stripe', stripeRoutes);
 router.use('/bids', bidRoutes);
 router.use('/contracts', contractRoutes);
+router.use('/messages', messageRoutes);
 
 export default router;

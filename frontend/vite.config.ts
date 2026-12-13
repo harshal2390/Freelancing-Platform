@@ -12,8 +12,10 @@ export default defineConfig({
   server: {
     port: 5173,
     // In dev, forward every /api call to the backend so the browser sees one address (no CORS needed).
+    // /socket.io is the chat "doorbell" connection (src/lib/socket.ts); ws: true forwards WebSockets.
     proxy: {
       '/api': 'http://localhost:4000',
+      '/socket.io': { target: 'http://localhost:4000', ws: true },
     },
   },
 });
