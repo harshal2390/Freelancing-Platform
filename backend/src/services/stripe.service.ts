@@ -115,7 +115,10 @@ export async function processStripeWebhook(
   }
 
   if (event.type === 'account.updated') {
-    const account = event.data.object;
+    // Events can arrive late or out of order (E16), so we don't trust the event body: we ask
+    // Stripe for the account as it is NOW (D-020). If Stripe can't be reached we answer 500,
+    // and Stripe sends the event again later.
+    const account = await stripe.accounts.retrieve(event.data.object.id);
     await applyEventOnce(event, (tx) =>
       tx.freelancerProfile.updateMany({
         where: { stripeAccountId: account.id },

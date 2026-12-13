@@ -1,12 +1,12 @@
-# Handover (updated: 2026-12-12)
+# Handover (updated: 2026-12-13)
 
 ## Where we are
 
-Slices 1 to 5 are **done, committed and pushed** on `feature` (Slice 5 = `30a4cd4`), and so is the escrow payment-form move (D-017, `17d2dd1`). The Slice 4–5 quiz is done (2026-12-12, gaps under "Known bugs"). **Plan change (2026-12-12, D-018):** no notifications at all, Socket.IO only for chat, and Slices 8 and 9 merged, so the MVP has 9 slices. **Slice 6 (chat) is built (2026-12-12, D-019):** Part A (the live chat on the contract page) and Part B (the Messages page with unread counts) work and passed Claude's checks, including two browser runs (the second with both users side by side, 50 of 51 checks passed). Next: the long-word bug fix (one word, waits for Harshal's go), Harshal's checklist, then the commit when he asks. Nothing of Slice 6 is committed yet (see "In progress").
+Slices 1 to 5 are **done, committed and pushed** on `feature` (Slice 5 = `30a4cd4`), and so is the escrow payment-form move (D-017, `17d2dd1`). The Slice 4–5 quiz is done (2026-12-12, gaps under "Known bugs"). **Plan change (2026-12-12, D-018):** no notifications at all, Socket.IO only for chat, and Slices 8 and 9 merged, so the MVP has 9 slices. **Slice 6 (chat) is built (2026-12-12, D-019):** Part A (the live chat on the contract page) and Part B (the Messages page with unread counts) work and passed Claude's checks, including two browser runs (the second with both users side by side, 50 of 51 checks passed). **Slice 7 (deliver → approve → payout + auto-release) is built (2026-12-13, D-020)** and passed Claude's checks: 235 backend tests, builds, and a live run with real Stripe test transfers in the browser (approve → paid, payout on hold → retried → paid, auto-release). Next: Harshal's Slice 7 checklist, then commits when he asks (Slice 6 and Slice 7 are both uncommitted). Harshal's Slice 6 quiz runs in its own session (`/slice-quiz`).
 
 ## Done
 
-- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-019 → `docs/decisions.md`.
+- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-020 → `docs/decisions.md`.
 - **Slice 1 (done, tested by Harshal, 2026-12-09):**
   - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
   - Frontend: Vite + React 19 + Tailwind 4, `/api` proxy to the backend. (The status page was removed in Slice 2; `GET /api/health` stays.)
@@ -26,14 +26,17 @@ Slices 1 to 5 are **done, committed and pushed** on `feature` (Slice 5 = `30a4cd
 
 ## In progress (exact next step)
 
+**Slice 7 is built (2026-12-13, D-020).** Harshal's picks: transfers from the platform's available balance, no `source_transaction` (1B); Stripe first with the idempotency key, then one DB transaction with a conditional update (2A); `node-cron` for the check (3B); the payouts list now (4A); the `account.updated` webhook re-reads the account (5B). Details in the Slice 7 section below.
+
+1. **Harshal's Slice 7 checklist:** "How I test Slice 7" in the Slice 7 section. Tell Claude what you see.
+2. **Commits, when Harshal asks.** Slice 6 and Slice 7 are both uncommitted. Suggested order: Slice 6 first (its files plus D-018/D-019 docs), then Slice 7. The docs (spec, decisions, flow, design, README, this file) hold both slices, so either commit them together with Slice 7, or stage the Slice 6 lines first in VS Code's Source Control.
+3. **Claude's test data (your choice):** 3 contracts "[Claude test] C1/C2/C3" (Ravi ↔ Asha, all COMPLETED with real test transfers of $270, $720, $900). Keep them as demo data, or ask Claude to delete the DB rows (the Stripe test transfers stay in Stripe either way).
+
 **Slice 6 is built (2026-12-12): Part A (live chat on the contract page) and Part B (the Messages page).** Harshal's picks (D-019): install `socket.io` + `socket.io-client` 4.8 (1), send and read over the normal API with the socket only as a "doorbell" (2A), the Messages inbox with unread counts (3A), the login check when the socket connects (4A). Harshal tried Part A and said go for Part B. Details in the Slice 6 section below.
 
-1. **Long-word bug** (found in Claude's browser run 2): one-word fix in `ChatPanel.tsx`, waits for Harshal's go. Details under "Found out" in the Slice 6 section.
-2. **Harshal's checklist:** "How I test Slice 6" in the Slice 6 section. Tell Claude what you see.
-3. Then the commit, when Harshal asks. The D-018 docs update didn't get its own commit before "go", so spec, decisions and this file hold D-018 and D-019 together. Either commit them with Slice 6, or stage only the D-018 lines in VS Code's Source Control and commit those first.
-4. Not recorded as done yet: re-check the webhook in your own terminals. Start the listener with the **quoted** command from the README (stop an old one with Ctrl+C first), then fund "[Browser test] Two bids: hire one, the other is not selected" as `employer@` (left Awaiting funding on purpose). The listener must show `checkout.session.completed` → `[200]`.
-
-Still open from Slice 4: the webhook event-order choice (see "Known bugs").
+- **Long-word bug:** Harshal chose not to fix it now (2026-12-13). It stays open under "Found out" in the Slice 6 section.
+- **Harshal's Slice 6 checklist:** "How I test Slice 6" in the Slice 6 section.
+- Not recorded as done yet: re-check the webhook in your own terminals. Start the listener with the **quoted** command from the README (stop an old one with Ctrl+C first), then fund "[Browser test] Two bids: hire one, the other is not selected" as `employer@` (left Awaiting funding on purpose). The listener must show `checkout.session.completed` → `[200]`.
 
 Slice rules: freeze the scope after "go", update spec/decisions before code, and finish with Harshal's checklist and a commit.
 
@@ -230,7 +233,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - Vite prints `ws proxy error: read ECONNRESET` when a socket is cut instead of closed (a killed process, a backend restart). A normal close (logout) prints nothing. Harmless dev noise.
   - Bug found in the browser run and fixed (Part A code): the contract page had 181px of empty space at the bottom. The hidden "You:" / name labels for screen readers (`sr-only`, which is `position: absolute`) escaped the chat's scroll box and stretched the page. Fix: the scroll box got `relative` (comment in `ChatPanel.tsx`).
   - In Claude's browser tool, clicking a header button sometimes jumps the page to the top. That's the tool: a normal load of `/contracts/:id#chat` scrolls to the chat.
-  - **Bug (open, found in browser run 2, waits for Harshal's go):** a word longer than the chat is wide (for example a long link) doesn't wrap. The chat card and the page grow sideways (seen: 3966px, on both sides). Cause: the page grid sizes its column to the longest unbreakable piece, and `wrap-break-word` (`overflow-wrap: break-word`) doesn't count breaks inside a word for that size. Fix: `wrap-anywhere` instead of `wrap-break-word` on the bubble in `ChatPanel.tsx` (one word; Tailwind 4.3.5 has it). The inbox is fine: its preview is cut off with "…".
+  - **Bug (open, found in browser run 2; Harshal chose not to fix it for now, 2026-12-13):** a word longer than the chat is wide (for example a long link) doesn't wrap. The chat card and the page grow sideways (seen: 3966px, on both sides). Cause: the page grid sizes its column to the longest unbreakable piece, and `wrap-break-word` (`overflow-wrap: break-word`) doesn't count breaks inside a word for that size. Fix: `wrap-anywhere` instead of `wrap-break-word` on the bubble in `ChatPanel.tsx` (one word; Tailwind 4.3.5 has it). The inbox is fine: its preview is cut off with "…".
 - **Not built (later polish):** `design.md` says the contract page splits into Chat / Details tabs on mobile. Today the chat is a card under the details on every screen size.
 - **How I test Slice 6 (the checklist, now):**
   - Run `npm run dev` in `backend/` and in `frontend/`. Use two different browsers, or one normal and one private window: tabs of the same browser share one login.
@@ -243,18 +246,29 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - Log in as `admin@`: there is no Messages link, and typing `/messages` opens the dashboard.
   - Optional, read-only: in Prisma Studio set that contract's status to CANCELLED, press F5: the send box is replaced by "This contract is cancelled, so the chat is read-only.", and its inbox row says "· Cancelled". Set it back to ACTIVE afterwards.
 
-### Slice 7: Deliver → approve → payout + 7-day auto-release
+### Slice 7: Deliver → approve → payout + auto-release (D-020): built, not committed
 
-- **Goal:**
-  - The freelancer delivers (with an optional message). The employer **approves** (no "request changes").
-  - The platform transfers `price − 10%` → the contract and the job become COMPLETED.
-  - With no answer for 7 days, the payout happens automatically. A failed transfer is retried by the same scheduled check.
-- **Files likely touched:** `contract.service.ts` (the allowed-transitions table), `payment.service.ts` (transfer with an idempotency key + conditional update), `jobs/scheduler.ts` (one file: auto-release + payout retry), `.env.example` (delay setting), `ContractDetailPage`.
-- **How I test:**
-  - Approve and see the transfer on the freelancer's test account. Approving twice creates one transfer only.
-  - The wrong role → 403. Delivering twice → 409.
-  - Set the dev delay to 2 minutes: auto-release fires once, and does nothing if you already approved.
-  - Unit tests for every contract transition (allowed and blocked). The books balance.
+- **Built (2026-12-13):**
+  - Backend: `ALLOWED_TRANSITIONS` + `changeContractStatus` and `deliverContract` in `contract.service.ts`; new `payout.service.ts` (`approveContract`, `releaseContractPayment`, `runReleaseCheck`, `listMyPayouts`); routes `POST /contracts/:id/deliver`, `POST /contracts/:id/approve`, `GET /stripe/payouts`; `node-cron` in `server.ts`; the webhook re-reads the account (5B); env `AUTO_RELEASE_MINUTES` (10080) and `RELEASE_CHECK_CRON` (`* * * * *`); migration `20261213063952_payouts` (5 contract columns, `payments.stripe_id` nullable).
+  - Frontend: deliver dialog, approve dialog, Delivery card, waiting / on hold / paid-out cards and new dates on the contract page; Delivered contracts in the Active tab; the payouts list on the Payouts page.
+  - Tests: 235 backend tests (new `payout.test.ts` with 27, 36 transition pairs + deliver tests in `contract.test.ts`, the webhook re-read in `stripe.test.ts`). Frontend build, lint (old warnings only) and Prettier pass.
+- **Claude's live run (2026-12-13, own servers with `AUTO_RELEASE_MINUTES=4`, Chrome with Ravi and Asha side by side):**
+  - C1 $300: Asha delivered with a 2-line message containing HTML (shown as text, trimmed) → Ravi saw the review card → approved → toast "$270 sent", COMPLETED, job COMPLETED, Stripe transfer $270 with the contract's `transfer_group`.
+  - C2 $800: approved with too little available balance → Stripe "insufficient available funds" → `FAILED` row, amber "Payout on hold" for both, Payouts list "On hold". After C3 was paid with card `4000 0000 0000 0077`, the check paid it at the next minute (2 `FAILED` rows, then `SUCCEEDED`).
+  - C3 $1000: delivered, never approved → auto-released 13 seconds after `auto_release_at`.
+  - Books: charge = transfer + fee for all three. 12 "not allowed" API checks passed (403 wrong role/admin, 404 outsider/bad id, 409 approve while active and deliver twice, 400 long or non-text message and a bad status filter, 401 no login).
+  - Found and fixed during the run: a 2001-letter word made the delivery box grow wider than the dialog (now `max-w-full wrap-anywhere`, max height with scroll).
+  - Not checked live: the `account.updated` re-read (needs `stripe listen`; covered by tests). Ravi's test login stays in the `employer.localhost:5173` origin (the tab closed before it was cleared; it expires in 1 day).
+- **Tradeoffs to know:** test money must be in the **available** balance (pay with `…0077`); every failed retry adds a `FAILED` row (one per minute while it fails); the check runs only while the backend runs.
+- **How I test Slice 7 (Harshal):**
+  1. In `backend/.env` set `AUTO_RELEASE_MINUTES=2` and restart the backend.
+  2. As `employer@`, hire a bid and fund it. Pay with `4000 0000 0000 0077` so the money is available at once.
+  3. As `freelancer@`, open the contract → "Mark as delivered" → write a message → confirm. Expect "Waiting for approval" with the auto-release time.
+  4. As `employer@`: the Delivery card shows the message → "Approve and release" → confirm. Expect "Paid out $X" and the transfer in Stripe's Dashboard (Connect → the freelancer's account).
+  5. Deliver another contract and don't approve. After 2 minutes (+ up to 1), refresh: COMPLETED.
+  6. As `freelancer@`, open Payouts: both rows "Paid".
+  7. Optional: approve a contract bigger than your available balance → "Payout on hold"; then fund another with `…0077` and watch it get paid within a minute.
+  8. Set `AUTO_RELEASE_MINUTES` back to 10080 (or remove it).
 
 ### Slice 8: Cancellation + disputes + admin panel (the old Slices 8 and 9, merged by D-018)
 
@@ -335,12 +349,8 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - After a logout, the next login goes back to the page the previous user was on (without `#chat`). Not chat code: it's the login redirect.
   - React prints "Encountered a script tag while rendering React component" once per full page load, on every page (also `/dashboard`). It comes from the `next-themes` inline script in `ThemeProvider` (Slice 2), not from the chat. Dev-only; the theme works. Look at it in a separate task.
 - In development, a duplicate Stripe event prints a red `prisma:error ... Unique constraint failed on the fields: (\`id\`)` in the backend terminal. That's expected: it's the database refusing the second copy (D-015), and our code then answers 200.
-- **Open choice from Slice 4 (Harshal hasn't picked yet):** the webhook trusts the copy of the account inside each event, but Stripe doesn't promise event order (E16). Options:
-  1. Keep it as it is (current).
-  2. Treat the event as a doorbell and re-read the account from Stripe (`accounts.retrieve`). This fixes the order problem for one extra Stripe call per event.
-  3. Store only events that change something. Not recommended: one table would do two jobs, which breaks the duplicate check.
-
-  Suggestion: 1 now, 2 before Slice 7. The events table also grows forever: later, the Slice 7 scheduled job can delete rows older than 30 days.
+- **Closed (2026-12-13, D-020 pick 5B):** the webhook now re-reads the account from Stripe instead of trusting the event (E16). Still open: `processed_stripe_events` grows forever (a later cleanup could delete rows older than 30 days).
+- `npm audit` (backend) reports high-severity advisories in `deepmerge-ts` and `effect`, pulled in by Prisma's dev tooling (`@prisma/config`). Not from `node-cron`. The suggested fix upgrades to Prisma 7 (breaking, D-001): leave it for now.
 
 - The Stripe CLI's saved login is the account "project", not the sandbox "project sandbox", so it gets 403 "Permission denied". Run `stripe listen` with the sandbox key instead: `$env:STRIPE_API_KEY = "<STRIPE_SECRET_KEY from backend/.env>"` (it lasts for that terminal only). The Stripe MCP is also connected to "project": it can search Stripe's docs but can't see the sandbox's test data.
 - The oxlint "fast refresh" warnings on shadcn files and `router.tsx` are dev-only hints. Safe to ignore.
@@ -355,4 +365,4 @@ See README "Getting started". Short version: create the DB `freelancehub` in pgA
 - Branch: `feature`. All slices are committed here (one or more commits per slice, no per-slice branches). `main` is untouched.
 - Last commit: `17d2dd1 refactored the code` (the D-017 move + docs). Before it: `30a4cd4` (Slice 5).
 - GitHub: `origin/feature` is at `17d2dd1` (pushed).
-- Not committed yet: the docs update (the Slice 4–5 quiz notes and the plan change, D-018) and Slice 6 (Parts A and B: code, migration, D-019).
+- Not committed yet: the docs update (the Slice 4–5 quiz notes and the plan change, D-018), Slice 6 (Parts A and B: code, migration, D-019) and Slice 7 (code, migration, `node-cron`, D-020).

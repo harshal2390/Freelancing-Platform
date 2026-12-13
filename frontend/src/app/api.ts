@@ -26,6 +26,6 @@ const axiosBaseQuery: BaseQueryFn<AxiosRequestConfig, unknown, ApiError> = async
 export const baseApi = createApi({
   reducerPath: 'api',
   baseQuery: axiosBaseQuery,
-  tagTypes: ['Me', 'Job', 'Bid', 'Contract', 'Message', 'Conversation'],
+  tagTypes: ['Me', 'Job', 'Bid', 'Contract', 'Message', 'Conversation', 'Payout'],
   endpoints: () => ({}),
 });

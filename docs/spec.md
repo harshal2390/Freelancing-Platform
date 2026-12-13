@@ -118,11 +118,12 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
 
 ### 3.6 Delivery, approval & payout
 
-- The freelancer clicks **"Mark as delivered"**, with an optional message.
-- The employer either **approves** (money is released) or **opens a dispute**. There is **no "request changes" loop**. The two sides talk in chat before delivery.
-- **Auto-release:** if the employer does nothing for **7 days** after delivery, the money is released automatically (a scheduled DB check, D-005). A dispute stops the auto-release.
-- **Payout:** the platform transfers `price − freelancer fee` to the freelancer's Stripe connected account. Then the contract becomes `COMPLETED`.
-- **If the transfer fails** (for example, the freelancer's Stripe account is restricted): the payment is saved as `FAILED`, the contract stays `DELIVERED`, the freelancer sees "Payout on hold: fix your Stripe account", and the scheduled check tries again later.
+- The freelancer clicks **"Mark as delivered"**, with an optional message (up to 2000 characters, saved trimmed). Only while the contract is `ACTIVE`. The contract becomes `DELIVERED`, with `delivered_at` and `auto_release_at` (= delivered_at + 7 days).
+- The employer either **approves** (money is released) or **opens a dispute** (Slice 8). There is **no "request changes" loop**. The two sides talk in chat before delivery.
+- **Auto-release:** if the employer does nothing for **7 days** after delivery, the money is released automatically. A scheduled check runs every minute (`node-cron`, D-005, D-020). A dispute stops the auto-release: the check only picks `DELIVERED` contracts.
+- **Payout:** the platform transfers `price − freelancer fee` (USD) from its Stripe balance to the freelancer's Stripe connected account. Then the contract and the job become `COMPLETED`, and a `TRANSFER` payment is saved (`SUCCEEDED`, the Stripe transfer id `tr_…`).
+- **If the transfer fails** (the freelancer's Stripe account is restricted, or the platform's available balance is too low): a `TRANSFER` payment is saved as `FAILED`, the contract stays `DELIVERED`, both sides see "Payout on hold", and the scheduled check tries again every minute. An approval is kept, so the retry doesn't wait for the 7 days.
+- **Payouts page:** the freelancer sees a list of their payouts (job, amount, date, Paid / On hold).
 
 ### 3.7 Commission
 
@@ -198,18 +199,18 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
 
 Money is always stored as **whole-number cents** (`Int`). All times are stored in **UTC** and shown in the browser's local time. ✅ = the table exists.
 
-| Entity                      | Key fields                                                                                                                                                                                                                                                             |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **User** ✅                 | email (unique), password hash, full name, avatar url, role (FREELANCER / EMPLOYER / ADMIN), status (ACTIVE / SUSPENDED), created_at                                                                                                                                    |
-| **FreelancerProfile** ✅    | user (1:1), bio, skills[], portfolio links[], location, Stripe connected account id, payouts-ready flag                                                                                                                                                                |
-| **EmployerProfile** ✅      | user (1:1), company name, bio, location                                                                                                                                                                                                                                |
-| **Job** ✅                  | employer, title, description, category, skills[], budget (cents), image url (optional), status (OPEN / IN_PROGRESS / COMPLETED / CANCELLED), created_at                                                                                                                |
-| **Bid** ✅                  | job, freelancer, price (cents), delivery days, cover message, status (PENDING / ACCEPTED / REJECTED / WITHDRAWN). Unique (job, freelancer)                                                                                                                             |
-| **Contract** ✅             | job (unique), bid (unique), employer, freelancer, price, freelancer fee, delivery days (copied from the bid), status, Stripe Checkout Session id (backend only), funded_at, due_at. Later: delivery message, delivered_at, auto_release_at, completed_at, cancelled_at |
-| **Payment** ✅              | contract, type (CHARGE / TRANSFER / REFUND), amount (cents), Stripe reference id (unique, `pi_…` for a charge), status (PENDING / SUCCEEDED / FAILED), created_at. Written when Stripe confirms money moved (D-016)                                                    |
-| **Dispute**                 | contract, opened_by, reason, status (OPEN / RESOLVED), outcome (RELEASE / REFUND), admin note, resolved_by, resolved_at                                                                                                                                                |
-| **ProcessedStripeEvent** ✅ | Stripe event id (primary key), type, processed_at: each Stripe event is handled once only                                                                                                                                                                              |
-| **Message** ✅              | contract, sender, text (1–2000, saved trimmed), read_at (empty = the other person hasn't opened it), created_at (the send time). No receiver: it's the other person on the contract (D-019)                                                                            |
+| Entity                      | Key fields                                                                                                                                                                                                                                                                                                 |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **User** ✅                 | email (unique), password hash, full name, avatar url, role (FREELANCER / EMPLOYER / ADMIN), status (ACTIVE / SUSPENDED), created_at                                                                                                                                                                        |
+| **FreelancerProfile** ✅    | user (1:1), bio, skills[], portfolio links[], location, Stripe connected account id, payouts-ready flag                                                                                                                                                                                                    |
+| **EmployerProfile** ✅      | user (1:1), company name, bio, location                                                                                                                                                                                                                                                                    |
+| **Job** ✅                  | employer, title, description, category, skills[], budget (cents), image url (optional), status (OPEN / IN_PROGRESS / COMPLETED / CANCELLED), created_at                                                                                                                                                    |
+| **Bid** ✅                  | job, freelancer, price (cents), delivery days, cover message, status (PENDING / ACCEPTED / REJECTED / WITHDRAWN). Unique (job, freelancer)                                                                                                                                                                 |
+| **Contract** ✅             | job (unique), bid (unique), employer, freelancer, price, freelancer fee, delivery days (copied from the bid), status, Stripe Checkout Session id (backend only), funded_at, due_at, delivery message, delivered_at, auto_release_at, approved_at, completed_at. Later: cancelled_at                        |
+| **Payment** ✅              | contract, type (CHARGE / TRANSFER / REFUND), amount (cents), Stripe reference id (unique, `pi_…` for a charge, `tr_…` for a transfer, empty for a failed transfer), status (PENDING / SUCCEEDED / FAILED), created_at. Written when Stripe confirms money moved (D-016), and for a failed transfer (D-020) |
+| **Dispute**                 | contract, opened_by, reason, status (OPEN / RESOLVED), outcome (RELEASE / REFUND), admin note, resolved_by, resolved_at                                                                                                                                                                                    |
+| **ProcessedStripeEvent** ✅ | Stripe event id (primary key), type, processed_at: each Stripe event is handled once only                                                                                                                                                                                                                  |
+| **Message** ✅              | contract, sender, text (1–2000, saved trimmed), read_at (empty = the other person hasn't opened it), created_at (the send time). No receiver: it's the other person on the contract (D-019)                                                                                                                |
 
 The `CancellationRequest` table from v1 was removed (§3.8 needs no request records). The `Notification` table was removed with notifications (D-018). The platform's commission isn't a Stripe payment: it is the contract's `freelancer fee`.
 
@@ -240,24 +241,24 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
 
 ## 7. Edge cases & rules
 
-| #   | Situation                                             | Rule                                                                                                                                          |
-| --- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| E1  | Employer doesn't respond after delivery               | Auto-release after **7 days**, unless a dispute is open.                                                                                      |
-| E2  | Freelancer disappears or the contract is overdue      | No automatic refund. The employer opens a dispute, and the admin refunds.                                                                     |
-| E3  | Employer never funds the contract                     | It stays `AWAITING_FUNDING`. Either side can cancel it at no cost, and the job becomes CANCELLED. No expiry timer.                            |
-| E4  | Disagreement over the work                            | Dispute → the admin decides: release or refund (§3.9).                                                                                        |
-| E5  | Cancellation                                          | Before funding: either side, free. After funding: the freelancer only, full refund. The employer uses a dispute (§3.8).                       |
-| E6  | Card declined or payment fails                        | It stays `AWAITING_FUNDING`, and the employer can retry. No work starts without funding.                                                      |
-| E7  | Freelancer's Stripe account restricted at payout time | The payment is `FAILED`, the contract stays `DELIVERED`, the freelancer is told, and the scheduled check retries (§3.6).                      |
-| E8  | Commission on refunds                                 | None. The employer gets the full price back. The platform absorbs Stripe's processing fee.                                                    |
-| E9  | Duplicate or retried Stripe events                    | Each event is processed **once only** (`ProcessedStripeEvent`). Transfers and refunds use an idempotency key. Money is never moved twice.     |
-| E10 | User suspended mid-contract                           | They can't log in. The contract stays as it is. The other side can open a dispute, and the admin resolves it.                                 |
-| E11 | Approve and auto-release at the same moment           | Only one wins: the status changes with a conditional update (`where status = DELIVERED`), and only the request that changed the row pays out. |
-| E12 | Edit or delete a job that isn't OPEN                  | Rejected (409).                                                                                                                               |
-| E13 | Chargebacks / fraud                                   | Stripe's standard protections. Not handled in the MVP (test mode).                                                                            |
-| E14 | Freelancer leaves Stripe onboarding half-way          | Not payouts ready. The Payouts page shows "Setup not finished" + Continue setup (a new link to the same Stripe account).                      |
-| E15 | Freelancer's Stripe account becomes restricted later  | The `account.updated` webhook sets payouts ready to false, so they can't place new bids. Their existing bids stay.                            |
-| E16 | Stripe events arrive late or out of order             | Possible (Stripe doesn't promise order). The badge can be out of date until the next event or a re-check on the Payouts page. OK for the MVP. |
+| #   | Situation                                            | Rule                                                                                                                                          |
+| --- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | Employer doesn't respond after delivery              | Auto-release after **7 days**, unless a dispute is open.                                                                                      |
+| E2  | Freelancer disappears or the contract is overdue     | No automatic refund. The employer opens a dispute, and the admin refunds.                                                                     |
+| E3  | Employer never funds the contract                    | It stays `AWAITING_FUNDING`. Either side can cancel it at no cost, and the job becomes CANCELLED. No expiry timer.                            |
+| E4  | Disagreement over the work                           | Dispute → the admin decides: release or refund (§3.9).                                                                                        |
+| E5  | Cancellation                                         | Before funding: either side, free. After funding: the freelancer only, full refund. The employer uses a dispute (§3.8).                       |
+| E6  | Card declined or payment fails                       | It stays `AWAITING_FUNDING`, and the employer can retry. No work starts without funding.                                                      |
+| E7  | Payout transfer fails                                | The payment is `FAILED`, the contract stays `DELIVERED`, both sides see "Payout on hold", and the scheduled check retries (§3.6).             |
+| E8  | Commission on refunds                                | None. The employer gets the full price back. The platform absorbs Stripe's processing fee.                                                    |
+| E9  | Duplicate or retried Stripe events                   | Each event is processed **once only** (`ProcessedStripeEvent`). Transfers and refunds use an idempotency key. Money is never moved twice.     |
+| E10 | User suspended mid-contract                          | They can't log in. The contract stays as it is. The other side can open a dispute, and the admin resolves it.                                 |
+| E11 | Approve and auto-release at the same moment          | Only one wins: the status changes with a conditional update (`where status = DELIVERED`), and only the request that changed the row pays out. |
+| E12 | Edit or delete a job that isn't OPEN                 | Rejected (409).                                                                                                                               |
+| E13 | Chargebacks / fraud                                  | Stripe's standard protections. Not handled in the MVP (test mode).                                                                            |
+| E14 | Freelancer leaves Stripe onboarding half-way         | Not payouts ready. The Payouts page shows "Setup not finished" + Continue setup (a new link to the same Stripe account).                      |
+| E15 | Freelancer's Stripe account becomes restricted later | The `account.updated` webhook sets payouts ready to false, so they can't place new bids. Their existing bids stay.                            |
+| E16 | Stripe events arrive late or out of order            | Possible (Stripe doesn't promise order). The `account.updated` webhook doesn't trust the event: it re-reads the account from Stripe (D-020).  |
 
 ---
 
@@ -303,6 +304,7 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
 | 2026-12-11 | Hire → contract → fund escrow with the Payment Element (D-016)                |
 | 2026-12-12 | No notifications; Socket.IO for chat only; Slices 8 + 9 merged (D-018)        |
 | 2026-12-12 | Chat: REST + a socket "doorbell", inbox with unread counts (D-019)            |
+| 2026-12-13 | Delivery, approval, auto-release and payout (D-020)                           |
 
 D-012 in short: US/USD only. No job deadline (contract due date only). Job states OPEN / IN_PROGRESS / COMPLETED / CANCELLED, with edit and delete while OPEN. Everyone browses jobs. Employers see bidders' profiles only. A complete profile is needed to bid. Bids can't be edited, only withdrawn. No hourly rate. No "request changes". A dispute is decided by the admin (release or refund, no split). Only the freelancer can cancel after funding. Freelancer fee 10% only, and the platform pays Stripe's fees. 5 notification triggers (removed later by D-018). Text-only chat. Search by title + skills. (Images were later added by D-014: only a profile photo and a job cover image.)
 

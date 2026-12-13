@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import cron from 'node-cron';
 
 /** Reads a required environment variable. The app stops at startup if it is missing. */
 function required(name: string): string {
@@ -28,6 +29,21 @@ if (!Number.isInteger(platformFeePercent) || platformFeePercent < 0 || platformF
   throw new Error('PLATFORM_FEE_PERCENT must be a whole number from 0 to 50. Check backend/.env');
 }
 
+// Auto-release (spec §3.6, D-020): minutes after delivery. Empty = 10080 (7 days). A small value
+// (e.g. 2) makes testing quick.
+const autoReleaseMinutes = Number(process.env.AUTO_RELEASE_MINUTES || 7 * 24 * 60);
+if (!Number.isInteger(autoReleaseMinutes) || autoReleaseMinutes < 1) {
+  throw new Error(
+    'AUTO_RELEASE_MINUTES must be a whole number of minutes, 1 or more. Check backend/.env',
+  );
+}
+
+// How often the payout check runs, as a cron pattern. Empty = every minute.
+const releaseCheckCron = process.env.RELEASE_CHECK_CRON || '* * * * *';
+if (!cron.validate(releaseCheckCron)) {
+  throw new Error('RELEASE_CHECK_CRON must be a cron pattern like "* * * * *". Check backend/.env');
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 4000),
@@ -50,4 +66,7 @@ export const env = {
   frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
   // The freelancer's fee in percent, saved on each contract when it's created (D-016).
   platformFeePercent,
+  // Payouts (D-020): the auto-release delay and the schedule of the check that pays out.
+  autoReleaseMinutes,
+  releaseCheckCron,
 } as const;

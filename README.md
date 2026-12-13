@@ -105,14 +105,14 @@ A seed can't connect Stripe. To bid, log in as a freelancer, open **Payouts → 
 
 All paths start with `/api`. Every route except health, signup, login and the Stripe webhook needs the header `Authorization: Bearer <token>`. Who may call what (role, owner) is listed per slice in [docs/handover.md](docs/handover.md).
 
-| Feature        | Endpoints                                                                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Health         | `GET /health` → `200 {"status":"ok","database":"ok"}` or `503` when the database is down                                                                     |
-| Auth + profile | `POST /auth/signup`, `POST /auth/login`, `GET /auth/me`, `PUT /auth/me/freelancer-profile`, `PUT /auth/me/employer-profile`                                  |
-| Image uploads  | `POST /uploads/avatar-signature`, `POST /uploads/job-image-signature` (a Cloudinary signature; the browser uploads the file itself)                          |
-| Jobs           | `GET /jobs?search=&category=&page=`, `GET /jobs/mine?status=`, `POST /jobs`, `GET /jobs/:id`, `PUT /jobs/:id`, `DELETE /jobs/:id`                            |
-| Bids           | `POST /bids`, `GET /bids/mine?status=`, `GET /bids?jobId=`, `GET /bids/bidders/:id`, `PATCH /bids/:id/withdraw`                                              |
-| Contracts      | `POST /contracts` (hire: `{ bidId }`), `GET /contracts?status=`, `GET /contracts/:id`, `POST /contracts/:id/checkout`, `POST /contracts/:id/refresh-payment` |
-| Stripe         | `POST /stripe/onboarding-link`, `POST /stripe/refresh-status`, `POST /stripe/webhook` (called by Stripe, checked by its signature)                           |
-| Chat           | `GET /messages?contractId=`, `POST /messages` (`{ contractId, text }`), `GET /messages/conversations`, `POST /messages/read` (`{ contractId }`)              |
-| Chat doorbell  | Socket.IO at `/socket.io` (the token goes in the handshake's `auth.token`). The server sends `message:new { contractId }`, never message text (D-019)        |
+| Feature        | Endpoints                                                                                                                                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Health         | `GET /health` → `200 {"status":"ok","database":"ok"}` or `503` when the database is down                                                                                                                                                    |
+| Auth + profile | `POST /auth/signup`, `POST /auth/login`, `GET /auth/me`, `PUT /auth/me/freelancer-profile`, `PUT /auth/me/employer-profile`                                                                                                                 |
+| Image uploads  | `POST /uploads/avatar-signature`, `POST /uploads/job-image-signature` (a Cloudinary signature; the browser uploads the file itself)                                                                                                         |
+| Jobs           | `GET /jobs?search=&category=&page=`, `GET /jobs/mine?status=`, `POST /jobs`, `GET /jobs/:id`, `PUT /jobs/:id`, `DELETE /jobs/:id`                                                                                                           |
+| Bids           | `POST /bids`, `GET /bids/mine?status=`, `GET /bids?jobId=`, `GET /bids/bidders/:id`, `PATCH /bids/:id/withdraw`                                                                                                                             |
+| Contracts      | `POST /contracts` (hire: `{ bidId }`), `GET /contracts?status=`, `GET /contracts/:id`, `POST /contracts/:id/checkout`, `POST /contracts/:id/refresh-payment`, `POST /contracts/:id/deliver` (`{ message? }`), `POST /contracts/:id/approve` |
+| Stripe         | `POST /stripe/onboarding-link`, `POST /stripe/refresh-status`, `GET /stripe/payouts`, `POST /stripe/webhook` (called by Stripe, checked by its signature)                                                                                   |
+| Chat           | `GET /messages?contractId=`, `POST /messages` (`{ contractId, text }`), `GET /messages/conversations`, `POST /messages/read` (`{ contractId }`)                                                                                             |
+| Chat doorbell  | Socket.IO at `/socket.io` (the token goes in the handshake's `auth.token`). The server sends `message:new { contractId }`, never message text (D-019)                                                                                       |

@@ -54,7 +54,12 @@ It is a React single-page app (`frontend/`, port 5173) talking to an Express JSO
 - Backend: `lib/socket.ts` (the one Socket.IO server on the same port as Express; each user joins the room `user:<id>`; `emitToUsers` does nothing in tests), `authenticateSocket` in `auth.middleware.ts` (the login check when a socket connects), `server.ts` starts and closes it, `message.*` (read a chat, send, the inbox, mark read). `contract.service` exports `contractView`, so the inbox sends the same public contract details as the contract pages.
 - Frontend: `lib/socket.ts` (the one connection), the doorbell listener in `AppLayout`, `features/messages/` (`messagesApi`, `ChatPanel` on the contract page, `MessagesPage` at `/messages`), the `'Message'` and `'Conversation'` cache tags, the Messages sidebar link, the `/socket.io` proxy in `vite.config.ts`. New libraries: `socket.io` (backend) and `socket.io-client` (frontend).
 
-**Planned modules:** delivery + payout + auto-release (7), cancel + disputes + admin panel (8: the old Slices 8 and 9 merged, D-018), Playwright + books check (9).
+**Built in Slice 7 (D-020):**
+
+- Backend: `payout.service` (`approveContract`, `releaseContractPayment`, `runReleaseCheck`, `listMyPayouts`), and in `contract.service` the `ALLOWED_TRANSITIONS` table + `changeContractStatus` (the one way a status changes) and `deliverContract`. New routes `POST /contracts/:id/deliver`, `POST /contracts/:id/approve`, `GET /stripe/payouts`. `server.ts` starts the payout check with `node-cron` and stops it on shutdown. The `account.updated` webhook re-reads the account from Stripe. `config/env.ts` reads `AUTO_RELEASE_MINUTES` (default 10080) and `RELEASE_CHECK_CRON` (default every minute). New library: `node-cron`.
+- Frontend: in `ContractDetailPage` the local `DeliverButton` (dialog with an optional message), `ApproveButton` (confirm dialog), `DeliveryNoteCard` and the new `NextStep` states (waiting for approval, payout on hold, paid out); the Active tab of `ContractListPage` also shows DELIVERED; `PayoutList` on `PayoutsPage`; the `'Payout'` cache tag.
+
+**Planned modules:** cancel + disputes + admin panel (8: the old Slices 8 and 9 merged, D-018), Playwright + books check (9).
 
 ## Flow of the main feature(s)
 
@@ -112,13 +117,18 @@ Signup is the same through `registerUser`: it hashes the password and creates th
 6. Payment methods that need another page come back to `/contracts/:id?payment=return` → the page runs the same re-check.
 7. `GET /api/contracts?status=` and `GET /api/contracts/:id` show only your own contracts (employer or freelancer; anyone else → 404). No emails, Stripe ids or session ids in the API.
 
-**8. Escrow lifecycle (Slice 5 built, Slices 7-8 planned)**
+**8. Escrow lifecycle (Slices 5 and 7 built, Slice 8 planned)**
 
 1. The employer posts a job. Freelancers with a complete profile and a Stripe account bid.
 2. The employer accepts a bid → a contract is created (`AWAITING_FUNDING`, job `IN_PROGRESS`) → the employer pays the **price** (a Stripe charge to the platform account = the money is held) → the webhook sets `ACTIVE`.
-3. The freelancer delivers (`DELIVERED`) → the employer approves → the platform transfers **price − 10%** to the freelancer's Stripe account → `COMPLETED`.
-4. If the employer does nothing for 7 days after delivery, a scheduled check releases the payment (D-005). The same check retries failed payouts.
-5. Things go wrong:
+3. The freelancer clicks "Mark as delivered" → `POST /api/contracts/:id/deliver { message? }` → `ACTIVE → DELIVERED` (conditional update), `delivered_at`, `auto_release_at` = + 7 days.
+4. The employer clicks "Approve and release" → `POST /api/contracts/:id/approve` → `approved_at` is saved (only `where status = DELIVERED and approved_at is null`) → `releaseContractPayment`:
+   - Stripe first: `transfers.create` (price − fee, USD, to the freelancer's account, `transfer_group` = contract id) with the idempotency key `transfer-<contractId>-<number of FAILED transfer rows>`.
+   - Then one transaction: `DELIVERED → COMPLETED` (conditional), the `TRANSFER` payment row (`SUCCEEDED`, `tr_…`), the job `COMPLETED`.
+   - Stripe says no (e.g. too little available balance): a `FAILED` row with no Stripe id, the contract stays `DELIVERED` ("Payout on hold"). A lost connection, 409, 429 or 5xx saves nothing, so the next try reuses the same key.
+5. Every minute `runReleaseCheck` (node-cron) pays every `DELIVERED` contract whose `auto_release_at` has passed or that is approved (= retry). `DISPUTED` is never picked. An approval and the check at the same moment send the same key, so Stripe returns one transfer and only one DB update wins (E11).
+6. Payouts page → `GET /api/stripe/payouts` → one row per contract with a payout try: Paid or On hold.
+7. Things go wrong:
    - The freelancer cancels → full refund → `CANCELLED`.
    - Either side opens a dispute (`DISPUTED`, auto-release stops) → the admin chooses release or refund (Slice 8).
 
@@ -146,16 +156,17 @@ Spec v2 (D-012) has no "request changes", no split payouts and no cancellation r
 - Slice 4: `bids`: `job_id` (→ cascade delete), `freelancer_id`, `price_cents`, `delivery_days`, `cover_message`, `status` (`PENDING` | `ACCEPTED` | `REJECTED` | `WITHDRAWN`), `created_at`, `updated_at`. Unique (`job_id`, `freelancer_id`), index on `freelancer_id`.
 - Slice 5: `contracts`: `job_id` (unique), `bid_id` (unique), `employer_id`, `freelancer_id`, `price_cents`, `freelancer_fee_cents`, `delivery_days`, `status` (`AWAITING_FUNDING` | `ACTIVE` | `DELIVERED` | `COMPLETED` | `CANCELLED` | `DISPUTED`), `checkout_session_id` (backend only), `funded_at`, `due_at`, `created_at`, `updated_at`. Indexes on `employer_id` and `freelancer_id`.
 - Slice 5: `payments`: `contract_id`, `type` (`CHARGE` | `TRANSFER` | `REFUND`), `status` (`PENDING` | `SUCCEEDED` | `FAILED`), `amount_cents`, `stripe_id` (unique), `created_at`. A row only when Stripe confirms money moved (Slice 5 writes the `CHARGE`). Foreign keys to contracts are `RESTRICT`: a job, bid or user with a contract can't be deleted.
+- Slice 7: `contracts` + `delivery_message`, `delivered_at`, `auto_release_at`, `approved_at`, `completed_at`. `payments.stripe_id` is nullable now (a `FAILED` transfer has none) and a `FAILED` transfer also gets a row (D-020).
 - Slice 6: `messages`: `contract_id`, `sender_id`, `text` (1–2000, saved trimmed), `read_at` (empty = the other person hasn't opened it), `created_at`. Index on (`contract_id`, `created_at`). No receiver column: it's the other person on the contract. Foreign keys are `RESTRICT`.
 
 Naming: camelCase in code, snake_case in the database (`@map`). Migrations are in `backend/prisma/migrations/`. Test users come from `npm run db:seed`.
 
-**Planned** (key fields are in spec §5; exact columns are fixed in each slice): delivery fields on `contracts` (7), `disputes` (8). No notifications table (D-018) and no attachments table in the MVP.
+**Planned** (key fields are in spec §5; exact columns are fixed in each slice): `cancelled_at` on `contracts` and `disputes` (8). No notifications table (D-018) and no attachments table in the MVP.
 
 ## External services and how we talk to them
 
 - **PostgreSQL 18** (local, DB `freelancehub`): through Prisma Client only. `DATABASE_URL` is in `backend/.env`.
-- **Stripe Connect** (onboarding + webhook built in Slice 4; escrow charges built in Slice 5; transfers and refunds planned; US test mode, D-004): the backend uses the Stripe Node SDK with the secret key. Freelancers onboard through Stripe-hosted Express onboarding. Employers pay through Checkout Sessions with the Payment Element on our contract page (D-016): the browser loads Stripe.js with the **publishable** key (`pk_test_…`), and importing `@stripe/stripe-js` loads Stripe's script on every page (Stripe uses it to spot fraud). Payments use separate charges and transfers (`transfer_group` = contract id). Stripe tells us about events through a webhook at `POST /api/stripe/webhook` (signature checked, each event processed once, D-015). Locally the Stripe CLI forwards events: `stripe listen --events "account.updated,checkout.session.completed,checkout.session.async_payment_succeeded" --forward-to localhost:4000/api/stripe/webhook` (with the sandbox's test key if the CLI is logged in to another account; `STRIPE_WEBHOOK_SECRET` = the secret this window prints).
+- **Stripe Connect** (onboarding + webhook built in Slice 4; escrow charges built in Slice 5; transfers built in Slice 7 (from the platform's **available** balance, D-020: test charges made with card `4000 0000 0000 0077` go straight to it); refunds planned; US test mode, D-004): the backend uses the Stripe Node SDK with the secret key. Freelancers onboard through Stripe-hosted Express onboarding. Employers pay through Checkout Sessions with the Payment Element on our contract page (D-016): the browser loads Stripe.js with the **publishable** key (`pk_test_…`), and importing `@stripe/stripe-js` loads Stripe's script on every page (Stripe uses it to spot fraud). Payments use separate charges and transfers (`transfer_group` = contract id). Stripe tells us about events through a webhook at `POST /api/stripe/webhook` (signature checked, each event processed once, D-015). Locally the Stripe CLI forwards events: `stripe listen --events "account.updated,checkout.session.completed,checkout.session.async_payment_succeeded" --forward-to localhost:4000/api/stripe/webhook` (with the sandbox's test key if the CLI is logged in to another account; `STRIPE_WEBHOOK_SECRET` = the secret this window prints).
 - **Socket.IO** (built, Slice 6, D-019): runs inside our own server on port 4000 at `/socket.io`, for chat only (no notifications, D-018). It's a doorbell: the server sends `message:new { contractId }`, and the browser fetches the messages over REST. In dev the browser reaches it through the Vite proxy (`ws: true`), so there's no CORS setup.
 - **No email service**: no emails at all, and no forgot-password (D-009).
 

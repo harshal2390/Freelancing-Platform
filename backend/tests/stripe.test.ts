@@ -145,12 +145,15 @@ describe('POST /api/stripe/refresh-status', () => {
 });
 
 describe('POST /api/stripe/webhook', () => {
+  // The event body is OLD (not ready yet). The webhook ignores it and re-reads the account
+  // from Stripe (D-020), which says it is ready now.
   const accountUpdated = JSON.stringify({
     id: 'evt_1',
     object: 'event',
     type: 'account.updated',
-    data: { object: buildAccount('active', true) },
+    data: { object: buildAccount('inactive', false) },
   });
+  beforeEach(() => retrieveAccount.mockResolvedValue(buildAccount('active', true)));
 
   /** Sends a body signed with our webhook secret, exactly like Stripe does. */
   function sendSigned(payload: string) {
@@ -162,10 +165,11 @@ describe('POST /api/stripe/webhook', () => {
       .send(payload);
   }
 
-  it('a real signature: saves the event id and updates payoutsReady (200)', async () => {
+  it('a real signature: re-reads the account, saves the event id, updates payoutsReady (200)', async () => {
     const response = await sendSigned(accountUpdated);
 
     expect(response.status).toBe(200);
+    expect(retrieveAccount).toHaveBeenCalledWith('acct_123');
     expect(createProcessedEvent).toHaveBeenCalledWith({
       data: { id: 'evt_1', type: 'account.updated' },
     });
@@ -212,6 +216,17 @@ describe('POST /api/stripe/webhook', () => {
     const response = await sendSigned(accountUpdated);
 
     expect(response.status).toBe(500);
+  });
+
+  it('if Stripe cannot be reached for the re-read: 500 and nothing is saved, so Stripe retries', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    retrieveAccount.mockRejectedValueOnce(new Error('Stripe is down'));
+
+    const response = await sendSigned(accountUpdated);
+
+    expect(response.status).toBe(500);
+    expect(createProcessedEvent).not.toHaveBeenCalled();
+    expect(profile.updateMany).not.toHaveBeenCalled();
   });
 
   it('event types we do not use: 200, nothing saved', async () => {

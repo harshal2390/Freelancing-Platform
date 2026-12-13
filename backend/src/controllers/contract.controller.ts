@@ -1,11 +1,13 @@
 import type { Request, Response } from 'express';
 import {
+  deliverContract,
   getContractForParty,
   hireFreelancer,
   listMyContracts,
   refreshContractPayment,
   startContractCheckout,
 } from '../services/contract.service';
+import { approveContract } from '../services/payout.service';
 
 // `:id` is checked by validateIdParam, and query strings by validateQuery (res.locals.query).
 
@@ -32,4 +34,14 @@ export async function postCheckout(req: Request, res: Response): Promise<void> {
 /** POST /api/contracts/:id/refresh-payment (employer: check the payment with Stripe) */
 export async function postRefreshPayment(req: Request, res: Response): Promise<void> {
   res.json({ contract: await refreshContractPayment(req.params.id as string, req.user!.id) });
+}
+
+/** POST /api/contracts/:id/deliver (freelancer: mark the work as delivered, optional message) */
+export async function postDeliver(req: Request, res: Response): Promise<void> {
+  res.json({ contract: await deliverContract(req.params.id as string, req.user!.id, req.body) });
+}
+
+/** POST /api/contracts/:id/approve (employer: approve the delivery and release the money) */
+export async function postApprove(req: Request, res: Response): Promise<void> {
+  res.json({ contract: await approveContract(req.params.id as string, req.user!.id) });
 }

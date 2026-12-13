@@ -7,15 +7,22 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useGetMeQuery } from '@/features/auth/authApi';
+import { formatDate } from '@/features/contracts/contractsApi';
+import { formatCents } from '@/features/jobs/jobsApi';
 import type { ApiError } from '@/lib/axios';
 import { cn } from '@/lib/utils';
-import { useRefreshPayoutsStatusMutation, useStartStripeOnboardingMutation } from './payoutsApi';
+import {
+  useGetMyPayoutsQuery,
+  useRefreshPayoutsStatusMutation,
+  useStartStripeOnboardingMutation,
+} from './payoutsApi';
 
 type PayoutsStatus = 'NOT_CONNECTED' | 'NOT_FINISHED' | 'READY';
 
@@ -45,6 +52,68 @@ const STATUS_TEXT: Record<
     icon: CircleCheckIcon,
   },
 };
+
+/** The payouts list (D-020): one row per contract, Paid or On hold. */
+function PayoutList() {
+  const { data: payouts, isLoading, isError, refetch } = useGetMyPayoutsQuery();
+
+  if (isLoading) return <Skeleton className="h-32 w-full rounded-xl" />;
+  if (isError || !payouts) {
+    return (
+      <div className="flex flex-col items-center gap-3 rounded-xl border p-6 text-center text-sm">
+        <p>We couldn’t load your payouts.</p>
+        <Button variant="outline" size="sm" onClick={() => refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (payouts.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+        Your payouts will be listed here once you finish your first contract.
+      </div>
+    );
+  }
+
+  return (
+    <Card>
+      <CardContent className="pt-6">
+        <h2 className="mb-2 font-medium">Your payouts</h2>
+        <ul className="divide-y">
+          {payouts.map((payout) => (
+            <li key={payout.contractId} className="flex items-center justify-between gap-3 py-3">
+              <div className="min-w-0">
+                <Link
+                  to={`/contracts/${payout.contractId}`}
+                  className="block truncate text-sm font-medium hover:text-primary"
+                >
+                  {payout.jobTitle}
+                </Link>
+                <p className="text-xs text-muted-foreground">
+                  {payout.status === 'PAID' ? 'Paid' : 'Last try'} {formatDate(payout.date)}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="text-sm font-semibold">{formatCents(payout.amountCents)}</span>
+                <Badge
+                  className={cn(
+                    'border-0',
+                    payout.status === 'PAID'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-500/10 text-amber-600',
+                  )}
+                >
+                  {payout.status === 'PAID' ? 'Paid' : 'On hold'}
+                </Badge>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
 
 /** Freelancer: connect Stripe (Express-style onboarding) and see if payouts are ready. */
 export default function PayoutsPage() {
@@ -147,9 +216,7 @@ export default function PayoutsPage() {
         </CardContent>
       </Card>
 
-      <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-        Your payouts will be listed here once you finish your first contract.
-      </div>
+      <PayoutList />
     </div>
   );
 }

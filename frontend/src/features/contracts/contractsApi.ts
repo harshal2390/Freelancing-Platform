@@ -26,6 +26,18 @@ export interface Contract {
   status: ContractStatus;
   fundedAt: string | null;
   dueAt: string | null; // fundedAt + delivery days
+  // Slice 7 (D-020): delivery, approval and payout.
+  deliveryMessage: string | null; // the freelancer's optional note
+  deliveredAt: string | null;
+  autoReleaseAt: string | null; // the money is released by itself at this time
+  approvedAt: string | null;
+  completedAt: string | null; // when the payout succeeded
+  /** The latest payout try only (empty before the first one). */
+  payments: {
+    status: 'SUCCEEDED' | 'FAILED' | 'PENDING';
+    amountCents: number;
+    createdAt: string;
+  }[];
   createdAt: string;
   updatedAt: string;
   job: {
@@ -59,6 +71,16 @@ export const getOtherPartyName = (contract: Contract, isEmployer: boolean) =>
 export const formatDate = (isoDate: string) =>
   new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(new Date(isoDate));
 
+/** "12 Dec 2026, 14:05", in the browser's time zone (the auto-release time). */
+export const formatDateTime = (isoDate: string) =>
+  new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Date(isoDate),
+  );
+
+/** Delivered, but the last payout try failed: the payout check retries it (spec §3.6). */
+export const isPayoutOnHold = (contract: Contract) =>
+  contract.status === 'DELIVERED' && contract.payments[0]?.status === 'FAILED';
+
 /** Active work past its due date (spec §3.5: shown as a badge, nothing happens automatically). */
 export const isOverdue = (contract: Contract) =>
   contract.status === 'ACTIVE' && !!contract.dueAt && new Date(contract.dueAt) < new Date();
@@ -71,7 +93,8 @@ export const contractsApi = baseApi.injectEndpoints({
       transformResponse: (response: { contract: Contract }) => response.contract,
       invalidatesTags: ['Contract', 'Bid', 'Job'],
     }),
-    getMyContracts: build.query<Contract[], ContractStatus>({
+    // One status, or several joined by commas (the Active tab asks for "ACTIVE,DELIVERED").
+    getMyContracts: build.query<Contract[], string>({
       query: (status) => ({ url: '/contracts', params: { status } }),
       transformResponse: (response: { contracts: Contract[] }) => response.contracts,
       providesTags: ['Contract'],
@@ -99,6 +122,22 @@ export const contractsApi = baseApi.injectEndpoints({
       transformResponse: (response: { contract: Contract }) => response.contract,
       invalidatesTags: ['Contract'], // payment step 6: getContract fetches the new status
     }),
+    // "Mark as delivered" (freelancer). The returned contract is DELIVERED.
+    deliverContract: build.mutation<Contract, { id: string; message: string }>({
+      query: ({ id, message }) => ({
+        url: `/contracts/${id}/deliver`,
+        method: 'POST',
+        data: { message },
+      }),
+      transformResponse: (response: { contract: Contract }) => response.contract,
+      invalidatesTags: ['Contract'],
+    }),
+    // "Approve and release" (employer). COMPLETED, or still DELIVERED if the payout is on hold.
+    approveContract: build.mutation<Contract, string>({
+      query: (id) => ({ url: `/contracts/${id}/approve`, method: 'POST' }),
+      transformResponse: (response: { contract: Contract }) => response.contract,
+      invalidatesTags: ['Contract', 'Payout'],
+    }),
   }),
 });
 
@@ -108,4 +147,6 @@ export const {
   useGetContractQuery,
   useStartCheckoutMutation,
   useRefreshPaymentMutation,
+  useDeliverContractMutation,
+  useApproveContractMutation,
 } = contractsApi;

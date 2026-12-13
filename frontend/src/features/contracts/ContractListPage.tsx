@@ -13,13 +13,32 @@ import {
   formatDate,
   getOtherPartyName,
   isOverdue,
+  isPayoutOnHold,
   useGetMyContractsQuery,
   type Contract,
   type ContractStatus,
 } from './contractsApi';
 
-/** The tabs (D-016). Delivered and disputed contracts get their place with Slices 7 and 8. */
+/** The tabs (D-016). Disputed contracts get their place with Slice 8. */
 const TABS: ContractStatus[] = ['AWAITING_FUNDING', 'ACTIVE', 'COMPLETED', 'CANCELLED'];
+
+/** The Active tab also shows delivered work that waits for approval (D-020). */
+const TAB_QUERY: Partial<Record<ContractStatus, string>> = { ACTIVE: 'ACTIVE,DELIVERED' };
+
+/** The small line under the price: the next date that matters. */
+function RowNote({ contract }: { contract: Contract }) {
+  const text =
+    contract.status === 'COMPLETED' && contract.completedAt
+      ? `Paid out ${formatDate(contract.completedAt)}`
+      : isPayoutOnHold(contract)
+        ? 'Payout on hold'
+        : contract.status === 'DELIVERED' && contract.autoReleaseAt
+          ? `Auto-release ${formatDate(contract.autoReleaseAt)}`
+          : contract.dueAt
+            ? `Due ${formatDate(contract.dueAt)}`
+            : null;
+  return text && <p className="text-xs text-muted-foreground">{text}</p>;
+}
 
 const EMPTY_TEXT: Partial<Record<ContractStatus, string>> = {
   AWAITING_FUNDING:
@@ -64,9 +83,7 @@ function ContractRow({ contract, isEmployer }: { contract: Contract; isEmployer:
               <p className="text-xs text-muted-foreground">Waiting for the employer to fund</p>
             )
           ) : (
-            contract.dueAt && (
-              <p className="text-xs text-muted-foreground">Due {formatDate(contract.dueAt)}</p>
-            )
+            <RowNote contract={contract} />
           )}
         </div>
       </CardContent>
@@ -86,7 +103,7 @@ export default function ContractListPage() {
     isFetching,
     isError,
     refetch,
-  } = useGetMyContractsQuery(status);
+  } = useGetMyContractsQuery(TAB_QUERY[status] ?? status);
 
   const isEmployer = user?.role === 'EMPLOYER';
 

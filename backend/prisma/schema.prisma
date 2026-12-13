@@ -202,6 +202,12 @@ model Contract {
   checkoutSessionId  String?        @map("checkout_session_id")
   fundedAt           DateTime?      @map("funded_at")
   dueAt              DateTime?      @map("due_at") // fundedAt + deliveryDays (shown only)
+  // Slice 7 (D-020): delivery, approval and payout.
+  deliveryMessage    String?        @map("delivery_message") // optional note from the freelancer
+  deliveredAt        DateTime?      @map("delivered_at")
+  autoReleaseAt      DateTime?      @map("auto_release_at") // deliveredAt + AUTO_RELEASE_MINUTES
+  approvedAt         DateTime?      @map("approved_at") // set = pay out now (retried while it fails)
+  completedAt        DateTime?      @map("completed_at") // when the transfer succeeded
   createdAt          DateTime       @default(now()) @map("created_at")
   updatedAt          DateTime       @updatedAt @map("updated_at")
 
@@ -217,14 +223,16 @@ model Contract {
   @@map("contracts")
 }
 
-/// A row only when Stripe confirms money moved (D-016). Slice 5 writes the CHARGE.
+/// A row when Stripe confirms money moved (D-016), and for a failed transfer (D-020).
 model Payment {
   id          String        @id @default(uuid()) @db.Uuid
   contractId  String        @map("contract_id") @db.Uuid
   type        PaymentType
   status      PaymentStatus
   amountCents Int           @map("amount_cents")
-  stripeId    String        @unique @map("stripe_id") // "pi_..." for a charge: the same payment can't be saved twice
+  // "pi_..." for a charge, "tr_..." for a transfer: the same payment can't be saved twice.
+  // Empty for a failed transfer (Postgres allows many nulls in a unique column).
+  stripeId    String?       @unique @map("stripe_id")
   createdAt   DateTime      @default(now()) @map("created_at")
 
   contract Contract @relation(fields: [contractId], references: [id])

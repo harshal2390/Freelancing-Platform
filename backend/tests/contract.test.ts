@@ -4,7 +4,10 @@ import { createApp } from '../src/app';
 import { prisma } from '../src/lib/prisma';
 import { stripe } from '../src/lib/stripe';
 import { createAccessToken } from '../src/services/auth.service';
-import { calculateFreelancerFeeCents } from '../src/services/contract.service';
+import {
+  calculateFreelancerFeeCents,
+  changeContractStatus,
+} from '../src/services/contract.service';
 
 // Fake database. $transaction just runs the callback with the same fake client.
 jest.mock('../src/lib/prisma', () => {
@@ -222,7 +225,18 @@ describe('GET /api/contracts', () => {
     expect(response.status).toBe(200);
     expect(db.contract.findMany.mock.calls[0][0].where).toEqual({
       employerId: EMPLOYER_ID,
-      status: 'ACTIVE',
+      status: { in: ['ACTIVE'] },
+    });
+  });
+
+  it('several statuses separated by commas (the Active tab: ACTIVE,DELIVERED)', async () => {
+    const response = await request(app)
+      .get('/api/contracts?status=ACTIVE,DELIVERED')
+      .set(asEmployer());
+
+    expect(response.status).toBe(200);
+    expect(db.contract.findMany.mock.calls[0][0].where.status).toEqual({
+      in: ['ACTIVE', 'DELIVERED'],
     });
   });
 
@@ -236,11 +250,16 @@ describe('GET /api/contracts', () => {
     expect(include.employer.select).not.toHaveProperty('email');
     expect(include.freelancer.select).not.toHaveProperty('email');
     expect(include.freelancer.select.freelancerProfile.select).toEqual({ location: true });
+    // Only the latest payout try, without its Stripe id (D-020).
+    expect(include.payments).toMatchObject({ where: { type: 'TRANSFER' }, take: 1 });
+    expect(include.payments.select).not.toHaveProperty('stripeId');
   });
 
   it('400 for an unknown status, 403 for an admin', async () => {
     const badStatus = await request(app).get('/api/contracts?status=NOPE').set(asEmployer());
     expect(badStatus.status).toBe(400);
+    const oneBad = await request(app).get('/api/contracts?status=ACTIVE,NOPE').set(asEmployer());
+    expect(oneBad.status).toBe(400);
 
     const admin = await request(app).get('/api/contracts').set(loginAs('ADMIN', EMPLOYER_ID));
     expect(admin.status).toBe(403);
@@ -523,5 +542,137 @@ describe('POST /api/stripe/webhook (checkout events)', () => {
     expect(response.status).toBe(200);
     expect(db.contract.findUnique).not.toHaveBeenCalled();
     expect(db.contract.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('allowed status changes (spec §3.5, D-020)', () => {
+  const ALL = [
+    'AWAITING_FUNDING',
+    'ACTIVE',
+    'DELIVERED',
+    'COMPLETED',
+    'CANCELLED',
+    'DISPUTED',
+  ] as const;
+  const allowed = new Set([
+    'AWAITING_FUNDING>ACTIVE',
+    'AWAITING_FUNDING>CANCELLED',
+    'ACTIVE>DELIVERED',
+    'ACTIVE>CANCELLED',
+    'ACTIVE>DISPUTED',
+    'DELIVERED>COMPLETED',
+    'DELIVERED>CANCELLED',
+    'DELIVERED>DISPUTED',
+    'DISPUTED>COMPLETED',
+    'DISPUTED>CANCELLED',
+  ]);
+  const tx = prisma as never;
+
+  it.each(ALL.flatMap((from) => ALL.map((to) => [from, to] as const)))(
+    '%s → %s',
+    async (from, to) => {
+      db.contract.updateMany.mockResolvedValue({ count: 1 });
+      const change = changeContractStatus(tx, CONTRACT_ID, from, to);
+
+      if (allowed.has(`${from}>${to}`)) {
+        await expect(change).resolves.toBe(true);
+        // A conditional update: only if the status is still `from`.
+        expect(db.contract.updateMany).toHaveBeenCalledWith({
+          where: { id: CONTRACT_ID, status: from },
+          data: { status: to },
+        });
+      } else {
+        await expect(change).rejects.toMatchObject({ statusCode: 409 });
+        expect(db.contract.updateMany).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('returns false when another request changed the status first (0 rows)', async () => {
+    db.contract.updateMany.mockResolvedValue({ count: 0 });
+    await expect(changeContractStatus(tx, CONTRACT_ID, 'ACTIVE', 'DELIVERED')).resolves.toBe(false);
+  });
+});
+
+describe('POST /api/contracts/:id/deliver (mark as delivered)', () => {
+  const activeContract = { ...awaitingContract, status: 'ACTIVE' };
+  const deliver = (body: object = {}) =>
+    request(app).post(`/api/contracts/${CONTRACT_ID}/deliver`).set(asFreelancer()).send(body);
+
+  beforeEach(() => {
+    db.contract.findUnique.mockResolvedValue(activeContract);
+    db.contract.updateMany.mockResolvedValue({ count: 1 });
+    db.contract.findUniqueOrThrow.mockResolvedValue({ ...activeContract, status: 'DELIVERED' });
+  });
+
+  it('the freelancer delivers with a message: DELIVERED, auto-release in 7 days (200)', async () => {
+    const before = Date.now();
+    const response = await deliver({ message: '  Here is the final build.  ' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.contract.status).toBe('DELIVERED');
+    const { where, data } = db.contract.updateMany.mock.calls[0][0];
+    expect(where).toEqual({ id: CONTRACT_ID, status: 'ACTIVE' });
+    expect(data.status).toBe('DELIVERED');
+    expect(data.deliveryMessage).toBe('Here is the final build.'); // trimmed
+    expect(data.deliveredAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(data.autoReleaseAt.getTime() - data.deliveredAt.getTime()).toBe(7 * DAY_MS);
+  });
+
+  it('no message, or only spaces: saved as no message', async () => {
+    await deliver();
+    await deliver({ message: '    ' });
+
+    expect(db.contract.updateMany.mock.calls[0][0].data.deliveryMessage).toBeNull();
+    expect(db.contract.updateMany.mock.calls[1][0].data.deliveryMessage).toBeNull();
+  });
+
+  it('a message over 2000 characters: 400, nothing changes', async () => {
+    const response = await deliver({ message: 'a'.repeat(2001) });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.details.message).toBeDefined();
+    expect(db.contract.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('the employer: 403 (only the freelancer delivers)', async () => {
+    const response = await request(app)
+      .post(`/api/contracts/${CONTRACT_ID}/deliver`)
+      .set(asEmployer());
+
+    expect(response.status).toBe(403);
+    expect(db.contract.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("another freelancer's contract: 404", async () => {
+    db.contract.findUnique.mockResolvedValue({
+      ...activeContract,
+      freelancerId: OTHER_EMPLOYER_ID,
+    });
+
+    const response = await deliver();
+
+    expect(response.status).toBe(404);
+  });
+
+  it.each(['AWAITING_FUNDING', 'DELIVERED', 'COMPLETED', 'CANCELLED', 'DISPUTED'])(
+    'a %s contract: 409, nothing changes',
+    async (status) => {
+      db.contract.findUnique.mockResolvedValue({ ...activeContract, status });
+
+      const response = await deliver();
+
+      expect(response.status).toBe(409);
+      expect(db.contract.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it('changed in the meantime (0 rows): 409', async () => {
+    db.contract.updateMany.mockResolvedValue({ count: 0 });
+
+    const response = await deliver();
+
+    expect(response.status).toBe(409);
+    expect(db.contract.findUniqueOrThrow).not.toHaveBeenCalled();
   });
 });

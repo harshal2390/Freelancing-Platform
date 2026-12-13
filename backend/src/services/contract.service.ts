@@ -1,14 +1,15 @@
-import { Prisma } from '@prisma/client';
+import { type ContractStatus, Prisma } from '@prisma/client';
 import type Stripe from 'stripe';
 import { z } from 'zod';
 import { env } from '../config/env';
 import { prisma } from '../lib/prisma';
 import { stripe } from '../lib/stripe';
 import { ApiError } from '../utils/ApiError';
-import type { ContractsQuery, HireInput } from '../validators/contract.validator';
+import type { ContractsQuery, DeliverInput, HireInput } from '../validators/contract.validator';
 import type { AuthUser } from './auth.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
 
 /** A fixed label on our Checkout Sessions, for Stripe's reports (Stripe asks for one). */
 const CHECKOUT_INTEGRATION_ID = 'freelancehub_escrow_kqzvmhta';
@@ -37,10 +38,54 @@ const withJobAndParties = {
 /** What the API sends for a contract. The Checkout Session id stays in the backend. */
 export const contractView = {
   omit: { checkoutSessionId: true },
-  include: withJobAndParties,
+  include: {
+    ...withJobAndParties,
+    // The latest payout try (D-020): FAILED while the contract is DELIVERED = "Payout on hold".
+    payments: {
+      where: { type: 'TRANSFER' },
+      select: { status: true, amountCents: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 1,
+    },
+  },
 } satisfies Prisma.ContractDefaultArgs;
 
 export type ContractView = Prisma.ContractGetPayload<typeof contractView>;
+
+/**
+ * Every allowed contract status change (spec §3.5, D-020). Anything else is refused (409).
+ * COMPLETED and CANCELLED are final. Slice 8 adds the cancel and dispute moves that use it.
+ */
+const ALLOWED_TRANSITIONS: Record<ContractStatus, ContractStatus[]> = {
+  AWAITING_FUNDING: ['ACTIVE', 'CANCELLED'],
+  ACTIVE: ['DELIVERED', 'CANCELLED', 'DISPUTED'],
+  DELIVERED: ['COMPLETED', 'CANCELLED', 'DISPUTED'],
+  DISPUTED: ['COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+
+/**
+ * The ONE way a contract's status changes. It checks the table above, then updates only if the
+ * status is still `from` (a conditional update), so of two requests at the same moment only one
+ * wins. Returns false when the contract wasn't `from` any more (someone else changed it first).
+ */
+export async function changeContractStatus(
+  tx: Prisma.TransactionClient,
+  contractId: string,
+  from: ContractStatus,
+  to: ContractStatus,
+  data: Omit<Prisma.ContractUpdateManyMutationInput, 'status'> = {},
+): Promise<boolean> {
+  if (!ALLOWED_TRANSITIONS[from].includes(to)) {
+    throw new ApiError(409, `A contract can't go from ${from} to ${to}`);
+  }
+  const { count } = await tx.contract.updateMany({
+    where: { id: contractId, status: from },
+    data: { ...data, status: to },
+  });
+  return count > 0;
+}
 
 /** The freelancer's fee in cents, rounded to the nearest cent (spec §3.7). 60000 → 6000. */
 export function calculateFreelancerFeeCents(
@@ -119,7 +164,7 @@ export async function listMyContracts(
 ): Promise<ContractView[]> {
   const mine = user.role === 'EMPLOYER' ? { employerId: user.id } : { freelancerId: user.id };
   return prisma.contract.findMany({
-    where: { ...mine, status },
+    where: { ...mine, status: status && { in: status } },
     ...contractView,
     orderBy: { createdAt: 'desc' },
   });
@@ -269,15 +314,11 @@ export async function fundContractFromSession(
   }
 
   const fundedAt = new Date();
-  const { count } = await tx.contract.updateMany({
-    where: { id: contract.id, status: 'AWAITING_FUNDING' },
-    data: {
-      status: 'ACTIVE',
-      fundedAt,
-      dueAt: new Date(fundedAt.getTime() + contract.deliveryDays * DAY_MS),
-    },
+  const funded = await changeContractStatus(tx, contract.id, 'AWAITING_FUNDING', 'ACTIVE', {
+    fundedAt,
+    dueAt: new Date(fundedAt.getTime() + contract.deliveryDays * DAY_MS),
   });
-  if (count === 0) {
+  if (!funded) {
     // Already funded by the other path, or no longer awaiting funding.
     const known = await tx.payment.findUnique({ where: { stripeId: paymentIntentId } });
     if (!known) {
@@ -298,4 +339,33 @@ export async function fundContractFromSession(
     },
   });
   return true;
+}
+
+/**
+ * "Mark as delivered" (freelancer, spec §3.6). Only while ACTIVE. Starts the auto-release clock:
+ * the payout check releases the money at autoReleaseAt unless the employer approves first or
+ * opens a dispute.
+ */
+export async function deliverContract(
+  contractId: string,
+  freelancerId: string,
+  { message }: DeliverInput,
+): Promise<ContractView> {
+  const contract = await prisma.contract.findUnique({ where: { id: contractId } });
+  if (!contract || contract.freelancerId !== freelancerId) {
+    throw new ApiError(404, 'Contract not found');
+  }
+  const notActive = new ApiError(409, 'Only an active contract can be marked as delivered');
+  if (contract.status !== 'ACTIVE') throw notActive;
+
+  const deliveredAt = new Date();
+  const delivered = await prisma.$transaction((tx) =>
+    changeContractStatus(tx, contract.id, 'ACTIVE', 'DELIVERED', {
+      deliveryMessage: message ?? null,
+      deliveredAt,
+      autoReleaseAt: new Date(deliveredAt.getTime() + env.autoReleaseMinutes * MINUTE_MS),
+    }),
+  );
+  if (!delivered) throw notActive; // changed in the meantime (e.g. cancelled)
+  return prisma.contract.findUniqueOrThrow({ where: { id: contract.id }, ...contractView });
 }

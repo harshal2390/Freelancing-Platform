@@ -12,3 +12,5 @@ process.env.CLOUDINARY_API_SECRET = 'test-api-secret';
 process.env.STRIPE_SECRET_KEY = 'sk_test_fake_key_for_tests'; // no network: Stripe calls are mocked
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret';
 process.env.FRONTEND_URL = 'http://localhost:5173';
+process.env.AUTO_RELEASE_MINUTES = '10080'; // 7 days
+process.env.RELEASE_CHECK_CRON = '* * * * *'; // never started in tests (server.ts starts it)

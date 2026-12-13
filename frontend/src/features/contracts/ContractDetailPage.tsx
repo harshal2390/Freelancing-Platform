@@ -1,21 +1,37 @@
 import {
   ArrowLeftIcon,
+  BadgeCheckIcon,
   CheckIcon,
+  CircleAlertIcon,
   HourglassIcon,
+  PackageCheckIcon,
   MapPinIcon,
   ShieldCheckIcon,
   UserIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { getInitials } from '@/components/shared';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
 import { useGetMeQuery } from '@/features/auth/authApi';
 import { formatDeliveryDays } from '@/features/bids/bidsApi';
 import { formatCents, JOB_CATEGORIES } from '@/features/jobs/jobsApi';
@@ -26,8 +42,12 @@ import FundEscrowCard from './FundEscrowCard';
 import {
   CONTRACT_STATUSES,
   formatDate,
+  formatDateTime,
   getOtherPartyName,
   isOverdue,
+  isPayoutOnHold,
+  useApproveContractMutation,
+  useDeliverContractMutation,
   useGetContractQuery,
   useRefreshPaymentMutation,
   type Contract,
@@ -114,24 +134,207 @@ function SummaryRow({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-/** A small card that says what happens next. */
-function InfoCard({ icon: Icon, title, text }: { icon: LucideIcon; title: string; text: string }) {
+/** A small card that says what happens next, with an optional button below. */
+function InfoCard({
+  icon: Icon,
+  title,
+  text,
+  tone = 'neutral',
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  text: string;
+  tone?: 'neutral' | 'success' | 'warning';
+  children?: ReactNode;
+}) {
   return (
     <Card>
-      <CardContent className="flex items-start gap-3 pt-6">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
-          <Icon className="size-5" />
+      <CardContent className="space-y-4 pt-6">
+        <div className="flex items-start gap-3">
+          <div
+            className={cn(
+              'flex size-10 shrink-0 items-center justify-center rounded-full',
+              tone === 'neutral' && 'bg-muted',
+              tone === 'success' && 'bg-emerald-500/10 text-emerald-600',
+              tone === 'warning' && 'bg-amber-500/10 text-amber-600',
+            )}
+          >
+            <Icon className="size-5" />
+          </div>
+          <div className="space-y-1">
+            <p className="font-medium">{title}</p>
+            <p className="text-sm text-muted-foreground">{text}</p>
+          </div>
         </div>
-        <div className="space-y-1">
-          <p className="font-medium">{title}</p>
-          <p className="text-sm text-muted-foreground">{text}</p>
-        </div>
+        {children}
       </CardContent>
     </Card>
   );
 }
 
-/** The next step for this person (role/status actions; delivery comes in Slice 7). */
+const MAX_DELIVERY_MESSAGE = 2000;
+
+/**
+ * Freelancer, ACTIVE: "Mark as delivered" opens a dialog with an optional note. The backend
+ * makes the contract DELIVERED and starts the auto-release clock (D-020).
+ */
+function DeliverButton({ contract, employerName }: { contract: Contract; employerName: string }) {
+  const [deliverContract, { isLoading }] = useDeliverContractMutation();
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState('');
+  const length = message.trim().length;
+  const tooLong = length > MAX_DELIVERY_MESSAGE;
+
+  const onDeliver = async () => {
+    try {
+      const updated = await deliverContract({ id: contract.id, message }).unwrap();
+      setOpen(false);
+      setMessage('');
+      const releaseDate = updated.autoReleaseAt ? formatDateTime(updated.autoReleaseAt) : '';
+      toast.success(
+        `Marked as delivered. ${employerName} can approve now; otherwise the money is released on ${releaseDate}.`,
+      );
+    } catch (error) {
+      toast.error((error as ApiError).message); // e.g. 409: no longer active
+    }
+  };
+
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger asChild>
+        <Button className="w-full">
+          <PackageCheckIcon /> Mark as delivered
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Mark the work as delivered?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {employerName} can then approve and release the money. If they do nothing, it is
+            released automatically after 7 days. You can’t undo this.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="space-y-2">
+          <Label htmlFor="deliveryMessage">Message (optional)</Label>
+          <Textarea
+            id="deliveryMessage"
+            rows={5}
+            className="max-h-60 max-w-full wrap-anywhere"
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            placeholder="What did you deliver? Where can the client find it?"
+            aria-invalid={tooLong}
+          />
+          <div className="flex justify-between gap-3 text-xs">
+            <span className="text-destructive">
+              {tooLong && `Write at most ${MAX_DELIVERY_MESSAGE} characters`}
+            </span>
+            <span className={cn('text-muted-foreground', tooLong && 'text-destructive')}>
+              {length}/{MAX_DELIVERY_MESSAGE}
+            </span>
+          </div>
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Not yet</AlertDialogCancel>
+          {/* A plain button: the dialog stays open while saving, and on an error. */}
+          <Button onClick={onDeliver} disabled={isLoading || tooLong}>
+            {isLoading ? 'Saving…' : 'Mark as delivered'}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * Employer, DELIVERED: "Approve and release" with a confirm dialog. The backend pays the
+ * freelancer at once (D-020); if the transfer fails, the payout is on hold and retried.
+ */
+function ApproveButton({
+  contract,
+  freelancerName,
+}: {
+  contract: Contract;
+  freelancerName: string;
+}) {
+  const [approveContract, { isLoading }] = useApproveContractMutation();
+  const payoutCents = contract.priceCents - contract.freelancerFeeCents;
+
+  const onApprove = async () => {
+    try {
+      const updated = await approveContract(contract.id).unwrap();
+      if (updated.status === 'COMPLETED') {
+        toast.success(`Payment released: ${formatCents(payoutCents)} sent to ${freelancerName}.`);
+      } else {
+        toast.warning('Approved. The payout is on hold for now; we retry it automatically.');
+      }
+    } catch (error) {
+      toast.error((error as ApiError).message); // e.g. 409: already approved or released
+    }
+  };
+
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button className="w-full">
+          <BadgeCheckIcon /> Approve and release
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Approve the work and release the money?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The money leaves escrow now and can’t be taken back. Only approve if you’re happy with
+            the work.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="space-y-2 rounded-lg bg-muted/50 p-3 text-sm">
+          <div className="flex justify-between text-muted-foreground">
+            <span>Held in escrow</span>
+            <span>{formatCents(contract.priceCents)}</span>
+          </div>
+          <div className="flex justify-between text-muted-foreground">
+            <span>Freelancer fee</span>
+            <span>−{formatCents(contract.freelancerFeeCents)}</span>
+          </div>
+          <div className="flex justify-between font-medium">
+            <span>{freelancerName} receives</span>
+            <span>{formatCents(payoutCents)}</span>
+          </div>
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Not yet</AlertDialogCancel>
+          <AlertDialogAction disabled={isLoading} onClick={onApprove}>
+            Approve and release
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** What the freelancer wrote when delivering (plain text, never HTML). */
+function DeliveryNoteCard({ contract }: { contract: Contract }) {
+  if (!contract.deliveredAt) return null;
+  return (
+    <Card>
+      <CardContent className="space-y-2 pt-6 text-sm">
+        <p className="font-medium">Delivery</p>
+        <p className="text-muted-foreground">Delivered {formatDateTime(contract.deliveredAt)}</p>
+        {contract.deliveryMessage ? (
+          <p className="leading-relaxed wrap-anywhere whitespace-pre-line">
+            {contract.deliveryMessage}
+          </p>
+        ) : (
+          <p className="text-muted-foreground italic">No message.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The next step for this person: what they can do now, or what they're waiting for. */
 function NextStep({ contract, isEmployer }: { contract: Contract; isEmployer: boolean }) {
   const otherName = getOtherPartyName(contract, isEmployer);
   const due = contract.dueAt ? formatDate(contract.dueAt) : '';
@@ -159,7 +362,74 @@ function NextStep({ contract, isEmployer }: { contract: Contract; isEmployer: bo
       <InfoCard
         icon={ShieldCheckIcon}
         title="Escrow funded: start the work"
-        text={`The money is safe in escrow. Deliver by ${due}. Delivering work arrives in a later update.`}
+        text={`The money is safe in escrow. Deliver by ${due}. When you’re done, mark the work as delivered.`}
+      >
+        <DeliverButton contract={contract} employerName={otherName} />
+      </InfoCard>
+    );
+  }
+  if (contract.status === 'DELIVERED') {
+    const releaseAt = contract.autoReleaseAt ? formatDateTime(contract.autoReleaseAt) : '';
+    if (isPayoutOnHold(contract)) {
+      // Neutral wording: the cause can be the freelancer's Stripe account or our balance (D-020).
+      return (
+        <InfoCard
+          icon={CircleAlertIcon}
+          tone="warning"
+          title="Payout on hold"
+          text={
+            isEmployer
+              ? `The transfer to ${otherName} didn’t go through yet. Nothing to do on your side: we retry automatically.`
+              : 'The transfer to your Stripe account didn’t go through yet. We retry automatically. Check your Payouts page in case Stripe needs details from you.'
+          }
+        >
+          {!isEmployer && (
+            <Button asChild variant="outline" size="sm" className="w-full">
+              <Link to="/payouts">Open Payouts</Link>
+            </Button>
+          )}
+        </InfoCard>
+      );
+    }
+    if (contract.approvedAt) {
+      // Approved, the payout is on its way (the check finishes it within a minute).
+      return (
+        <InfoCard
+          icon={HourglassIcon}
+          title="Approved: payout on its way"
+          text="The money is being sent to the freelancer’s Stripe account. Refresh in a minute."
+        />
+      );
+    }
+    return isEmployer ? (
+      <InfoCard
+        icon={PackageCheckIcon}
+        title={`${otherName} delivered the work`}
+        text={`Review it, then approve to release the money. If you do nothing, it is released automatically on ${releaseAt}.`}
+      >
+        <ApproveButton contract={contract} freelancerName={otherName} />
+      </InfoCard>
+    ) : (
+      <InfoCard
+        icon={HourglassIcon}
+        title="Waiting for approval"
+        text={`${otherName} can approve now. If they don’t, the money is released to you automatically on ${releaseAt}.`}
+      />
+    );
+  }
+  if (contract.status === 'COMPLETED') {
+    const payout = formatCents(contract.priceCents - contract.freelancerFeeCents);
+    const paidOn = contract.completedAt ? formatDate(contract.completedAt) : '';
+    return (
+      <InfoCard
+        icon={BadgeCheckIcon}
+        tone="success"
+        title={`Paid out ${payout} on ${paidOn}`}
+        text={
+          isEmployer
+            ? `The money was released to ${otherName}. This contract is complete.`
+            : 'The money is in your Stripe account; Stripe sends it on to your bank.'
+        }
       />
     );
   }
@@ -317,6 +587,7 @@ export default function ContractDetailPage() {
 
         <div className="space-y-4">
           <NextStep contract={contract} isEmployer={isEmployer} />
+          <DeliveryNoteCard contract={contract} />
 
           <Card>
             <CardContent className="space-y-3 pt-6 text-sm">
@@ -355,6 +626,17 @@ export default function ContractDetailPage() {
                   `${formatDeliveryDays(contract.deliveryDays)} after funding`
                 )}
               </SummaryRow>
+              {contract.deliveredAt && (
+                <SummaryRow label="Delivered">{formatDate(contract.deliveredAt)}</SummaryRow>
+              )}
+              {contract.status === 'DELIVERED' && contract.autoReleaseAt && (
+                <SummaryRow label="Auto-release">
+                  {formatDateTime(contract.autoReleaseAt)}
+                </SummaryRow>
+              )}
+              {contract.completedAt && (
+                <SummaryRow label="Paid out">{formatDate(contract.completedAt)}</SummaryRow>
+              )}
             </CardContent>
           </Card>
 
