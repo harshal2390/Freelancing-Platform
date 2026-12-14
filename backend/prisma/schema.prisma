@@ -1,0 +1,261 @@
+// Database schema for FreelanceHub.
+// Tables (models) are added slice by slice.
+// Docs: https://www.prisma.io/docs/orm/prisma-schema
+// Naming: camelCase in code, snake_case in the database (@map / @@map).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  FREELANCER
+  EMPLOYER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  fullName     String     @map("full_name")
+  avatarUrl    String?    @map("avatar_url")
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  freelancerProfile   FreelancerProfile?
+  employerProfile     EmployerProfile?
+  jobs                Job[]
+  bids                Bid[] // as a freelancer
+  employerContracts   Contract[]         @relation("EmployerContracts")
+  freelancerContracts Contract[]         @relation("FreelancerContracts")
+  messages            Message[] // chat messages this user sent (Slice 6)
+
+  @@map("users")
+}
+
+// ---------- Slice 3: profiles and jobs (D-013) ----------
+// An empty profile means "not complete yet" (spec 3.2): bio, 1+ skill and location are needed to bid.
+
+enum JobCategory {
+  WEB_DEVELOPMENT
+  MOBILE_DEVELOPMENT
+  DESIGN
+  WRITING
+  DATA_AI
+  DEVOPS
+  OTHER
+}
+
+enum JobStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+/// Created (empty) at signup, one per freelancer. Filled in on the profile page.
+model FreelancerProfile {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @unique @map("user_id") @db.Uuid
+  bio             String   @default("")
+  skills          String[] @default([]) // saved trimmed and lowercase
+  portfolioLinks  String[] @default([]) @map("portfolio_links")
+  location        String   @default("")
+  // Slice 4 (D-015): the freelancer's Stripe connected account. Only Stripe sets these, never the profile form.
+  stripeAccountId String?  @unique @map("stripe_account_id") // "acct_..." (null = not connected yet)
+  payoutsReady    Boolean  @default(false) @map("payouts_ready") // transfers active + payouts enabled
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("freelancer_profiles")
+}
+
+/// Created (empty) at signup, one per employer. Filled in on the profile page.
+model EmployerProfile {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @map("user_id") @db.Uuid
+  companyName String?  @map("company_name")
+  bio         String   @default("")
+  location    String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("employer_profiles")
+}
+
+model Job {
+  id          String      @id @default(uuid()) @db.Uuid
+  employerId  String      @map("employer_id") @db.Uuid
+  title       String
+  description String
+  category    JobCategory
+  skills      String[] // saved trimmed and lowercase, searched with `has`
+  budgetCents Int         @map("budget_cents") // money is always whole cents (USD)
+  imageUrl    String?     @map("image_url") // Cloudinary URL (D-014)
+  status      JobStatus   @default(OPEN)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  employer User      @relation(fields: [employerId], references: [id])
+  bids     Bid[]
+  contract Contract? // set when the employer hires (Slice 5)
+
+  @@index([status, createdAt])
+  @@index([employerId])
+  @@map("jobs")
+}
+
+// ---------- Slice 4: Stripe webhook base (D-015) ----------
+
+/// One row per Stripe event we have applied. The id is unique, so a second
+/// delivery of the same event fails on insert and is skipped ("processed once").
+model ProcessedStripeEvent {
+  id          String   @id // Stripe's event id, "evt_..."
+  type        String // e.g. "account.updated"
+  processedAt DateTime @default(now()) @map("processed_at")
+
+  @@map("processed_stripe_events")
+}
+
+// ---------- Slice 4: bids (D-015) ----------
+
+enum BidStatus {
+  PENDING
+  ACCEPTED // hired (Slice 5)
+  REJECTED // "not selected": another bid was accepted (Slice 5)
+  WITHDRAWN // by the freelancer; they can't bid on that job again
+}
+
+/// A freelancer's offer on a job. It can't be edited, only withdrawn.
+model Bid {
+  id           String    @id @default(uuid()) @db.Uuid
+  jobId        String    @map("job_id") @db.Uuid
+  freelancerId String    @map("freelancer_id") @db.Uuid
+  priceCents   Int       @map("price_cents") // can differ from the job's budget
+  deliveryDays Int       @map("delivery_days") // 1-90
+  coverMessage String    @map("cover_message")
+  status       BidStatus @default(PENDING)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  job        Job       @relation(fields: [jobId], references: [id], onDelete: Cascade) // deleting a job deletes its bids
+  freelancer User      @relation(fields: [freelancerId], references: [id])
+  contract   Contract? // the accepted bid's contract
+
+  @@unique([jobId, freelancerId]) // one bid per freelancer per job, even after a withdraw
+  @@index([freelancerId]) // "My bids"
+  @@map("bids")
+}
+
+// ---------- Slice 5: contracts and escrow funding (D-016) ----------
+
+/// Spec §3.5. Slice 5 uses AWAITING_FUNDING and ACTIVE; the others come with later slices.
+enum ContractStatus {
+  AWAITING_FUNDING
+  ACTIVE
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum PaymentType {
+  CHARGE // the employer's payment into escrow (Slice 5)
+  TRANSFER // escrow → the freelancer's Stripe account (Slice 7)
+  REFUND // escrow → back to the employer (Slice 8)
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+/// Created when the employer accepts a bid. Keeps its own copy of the deal (price, fee, days).
+model Contract {
+  id                 String         @id @default(uuid()) @db.Uuid
+  jobId              String         @unique @map("job_id") @db.Uuid // one hire per job
+  bidId              String         @unique @map("bid_id") @db.Uuid
+  employerId         String         @map("employer_id") @db.Uuid
+  freelancerId       String         @map("freelancer_id") @db.Uuid
+  priceCents         Int            @map("price_cents") // what the employer pays into escrow
+  freelancerFeeCents Int            @map("freelancer_fee_cents") // our fee, saved at hire (spec §3.7)
+  deliveryDays       Int            @map("delivery_days")
+  status             ContractStatus @default(AWAITING_FUNDING)
+  // The latest Stripe Checkout Session ("cs_..."), reused while open. Never sent to the browser.
+  checkoutSessionId  String?        @map("checkout_session_id")
+  fundedAt           DateTime?      @map("funded_at")
+  dueAt              DateTime?      @map("due_at") // fundedAt + deliveryDays (shown only)
+  // Slice 7 (D-020): delivery, approval and payout.
+  deliveryMessage    String?        @map("delivery_message") // optional note from the freelancer
+  deliveredAt        DateTime?      @map("delivered_at")
+  autoReleaseAt      DateTime?      @map("auto_release_at") // deliveredAt + AUTO_RELEASE_MINUTES
+  approvedAt         DateTime?      @map("approved_at") // set = pay out now (retried while it fails)
+  completedAt        DateTime?      @map("completed_at") // when the transfer succeeded
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  job        Job       @relation(fields: [jobId], references: [id])
+  bid        Bid       @relation(fields: [bidId], references: [id])
+  employer   User      @relation("EmployerContracts", fields: [employerId], references: [id])
+  freelancer User      @relation("FreelancerContracts", fields: [freelancerId], references: [id])
+  payments   Payment[]
+  messages   Message[] // the contract's chat (Slice 6)
+
+  @@index([employerId])
+  @@index([freelancerId])
+  @@map("contracts")
+}
+
+/// A row when Stripe confirms money moved (D-016), and for a failed transfer (D-020).
+model Payment {
+  id          String        @id @default(uuid()) @db.Uuid
+  contractId  String        @map("contract_id") @db.Uuid
+  type        PaymentType
+  status      PaymentStatus
+  amountCents Int           @map("amount_cents")
+  // "pi_..." for a charge, "tr_..." for a transfer: the same payment can't be saved twice.
+  // Empty for a failed transfer (Postgres allows many nulls in a unique column).
+  stripeId    String?       @unique @map("stripe_id")
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  contract Contract @relation(fields: [contractId], references: [id])
+
+  @@index([contractId])
+  @@map("payments")
+}
+
+// ---------- Slice 6: real-time chat (D-019) ----------
+
+/// One chat message. The contract is the conversation: its employer and its freelancer.
+/// There is no receiver column: the receiver is always the other person on the contract.
+model Message {
+  id         String    @id @default(uuid()) @db.Uuid
+  contractId String    @map("contract_id") @db.Uuid
+  senderId   String    @map("sender_id") @db.Uuid
+  text       String // 1-2000 characters, saved trimmed (spec §3.10)
+  readAt     DateTime? @map("read_at") // null = the other person hasn't opened it yet
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  contract Contract @relation(fields: [contractId], references: [id])
+  sender   User     @relation(fields: [senderId], references: [id])
+
+  @@index([contractId, createdAt]) // one chat's messages, in order
+  @@map("messages")
+}
