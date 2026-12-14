@@ -57,7 +57,7 @@ const GUARANTEES: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: ScaleIcon,
     title: 'Fair disputes',
-    text: 'Agree on a split, or a neutral admin decides.',
+    text: 'Can’t agree? A neutral admin reads both sides and decides.',
   },
 ];
 
@@ -130,7 +130,7 @@ const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: GavelIcon,
     title: 'Two-sided disputes',
-    text: 'Propose a full release, a refund or a split. If you can’t agree, an admin decides.',
+    text: 'Either side can open one. An admin reads the chat, then releases the money or refunds it.',
   },
   {
     icon: BanknoteIcon,
@@ -155,11 +155,11 @@ const FAQS = [
   },
   {
     q: 'What if we disagree about the work?',
-    a: 'Either side can open a dispute, which pauses the auto-release. You can agree on a full release, a full refund or a split. If you can’t agree, an admin reviews the contract and chat and decides.',
+    a: 'Either side can open a dispute before the work is approved, which stops the auto-release. The money stays in escrow while an admin reviews the contract and the chat, then releases it to the freelancer or refunds the client in full.',
   },
   {
     q: 'Can a project be cancelled?',
-    a: 'Yes. One side requests a cancellation and the other accepts; the client then gets a full refund. If the other side refuses, it becomes a dispute.',
+    a: 'Yes. Before the escrow is funded, either side can cancel and no money moves. After that, the freelancer can cancel and the client gets a full refund; a client who wants out opens a dispute instead.',
   },
   {
     q: 'How much does it cost?',
@@ -530,8 +530,8 @@ function EscrowLifecycle() {
           <div>
             <p className="font-medium">Can’t agree?</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Open a dispute: auto-release pauses, you propose a release, refund or split, and an
-              admin decides if needed.
+              Open a dispute: the auto-release stops, and an admin reads both sides and the chat,
+              then releases the money or refunds it.
             </p>
           </div>
         </div>

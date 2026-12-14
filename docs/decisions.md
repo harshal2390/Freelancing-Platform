@@ -301,3 +301,44 @@
   - Every failed retry adds a `FAILED` row (one a minute while the problem lasts).
   - One more library (`node-cron`) for a job `setInterval` could do.
 - Revisit if: we run more than one backend (two schedulers would race; the key and the conditional update still keep it safe), or failed retries pile up (then back off).
+- Considered on 2026-12-13 and declined by Harshal: auto-release on the contract's **due date** instead of 7 days after delivery (no setting). The problem: a late or last-minute delivery would leave the employer no time to check the work before the money goes out. Auto-release stays at delivery + `AUTO_RELEASE_MINUTES` (7 days).
+
+## D-021: Slice 8: cancellation, refunds, disputes and the admin panel (2026-12-14)
+
+- Problem: After funding, money can also leave escrow as a refund: the freelancer cancels, or the admin refunds after a dispute. A dispute must stop the auto-release. A cancel, a dispute, an approval and the auto-release can arrive at the same moment, and D-020's check called Stripe before saving anything, so a transfer and a refund could both happen. Refunds come only from the platform's **available** balance. A contract can be cancelled while the employer has the payment form open. The admin needs a dispute queue, lists and suspend.
+- Choices made by Harshal (2026-12-14: "go with all recommended and build all in one go"):
+  1. **Claim first, then pay.** Every money move first wins one conditional update in the database, and only the winner calls Stripe (with an idempotency key). The minute check finishes anything that was claimed but not done.
+     - The approval already claims with `approved_at` (D-020).
+     - The check now claims due auto-releases the same way: one `updateMany` sets `approved_at` on every DELIVERED contract whose time has passed, then it pays.
+     - Cancel and dispute need `approved_at` empty. A cancel's claim is the change to CANCELLED. The admin's claim is the dispute's OPEN → RESOLVED.
+     - Options rejected: (B) lock the contract row (`SELECT … FOR UPDATE`) during the Stripe call (a database transaction open during a network call, raw SQL, and a rewrite of D-020's payout code); (C) a time rule only (a race of a few milliseconds stays).
+  2. **Cancelling before funding expires the open Checkout Session first** (`stripe.checkout.sessions.expire`), so it can't be paid any more. If Stripe says the session was paid a moment before, the contract is funded instead and the cancel answers 409. D-016's planned automatic refund of a late payment isn't needed; the log line stays. Options rejected: (B) refund a late payment automatically; (C) only log it.
+  3. **Refunds keep Stripe's status.** The `REFUND` row is SUCCEEDED, or PENDING when the available balance is too low (Stripe then finishes the card refund by itself). The minute check re-reads pending refunds (`stripe.refunds.retrieve`) and retries a refused one with the next key (FAILED rows, "Refund on hold"), like payouts. Options rejected: (B) a refund webhook (locally it only works while `stripe listen` runs); (C) save it once and never update it.
+  4. **Built in one go** (Harshal's choice; the plan recommended 3 parts with a test and a commit after each), then tested end to end before one commit.
+  5. **Admin lists: users and contracts only** (design.md's sidebar). Option rejected: a jobs table (spec §3.12 had one, but the admin has no action on jobs; hired jobs show in the contracts, open jobs on Find work).
+- Defaults (agreed with the plan):
+  - **New contract columns:** `cancelled_at` and `cancelled_by_id` (the employer, the freelancer, or the admin who refunded). The job becomes CANCELLED in the same transaction. No cancel reason (the chat exists).
+  - **`POST /api/contracts/:id/cancel`:** AWAITING_FUNDING: the employer or the freelancer. ACTIVE or DELIVERED: the freelancer only (employer 403), and not after approval (409). Any other status: 409.
+  - **Refund:** `stripe.refunds.create({ payment_intent: <the charge's pi_…>, metadata: { contractId } })` with the key `refund-<contractId>-<number of FAILED refund rows>`: the full price, while Stripe's processing fee stays with the platform (E8). The row's Stripe id is `re_…`, so a second copy of the same refund is refused by the unique index.
+  - **`disputes` table:** `contract_id` (unique), `opened_by_id`, `reason` (20–1000, trimmed), `status` OPEN / RESOLVED, `outcome` RELEASE / REFUND, `admin_note` (optional, up to 1000), `resolved_by_id`, `resolved_at`, timestamps. Foreign keys `RESTRICT`, like payments.
+  - **`POST /api/contracts/:id/dispute`** `{ reason }`: either side, while ACTIVE or DELIVERED and not approved.
+  - **Admin API**, one router with `requireAuth` + `requireRole('ADMIN')`: `GET /api/admin/overview`, `GET /api/admin/disputes?status=`, `GET /api/admin/disputes/:id`, `POST /api/admin/disputes/:id/decide` `{ outcome, note? }`, `GET /api/admin/users?search=&role=&page=`, `POST /api/admin/users/:id/suspend` and `/unsuspend`, `GET /api/admin/contracts?status=&page=`. Admin answers include emails and Stripe ids (the platform's own staff).
+  - **The admin's Release:** `releaseContractPayment` also pays a DISPUTED contract whose dispute was decided RELEASE (DISPUTED → COMPLETED). **The admin's Refund:** DISPUTED → CANCELLED (cancelled by the admin) in the same transaction as the decision, then the refund.
+  - **The minute check** (`runReleaseCheck`, then `runRefundCheck`): claim the due auto-releases; pay every claimed payout (DELIVERED + approved, or DISPUTED + RELEASE); re-read pending refunds; refund every CANCELLED contract that has a charge and no refund that succeeded or is pending. Each contract on its own.
+  - **The contract response** now includes the latest money-out try (a transfer **or** a refund: thanks to the claim, a contract never has both), the dispute and `cancelledById`.
+  - **Chat:** `GET /api/messages?contractId=` also answers an admin while the contract is DISPUTED (404 otherwise). Sending, the inbox and marking read stay for the two sides (admin 403).
+  - **Suspend:** `requireAuth` answers **401** for a suspended user (was 403), so an open tab logs out; login still answers 403 "This account is suspended", after the password check. Suspending closes the user's Socket.IO connections (`io.in(room).disconnectSockets(true)`). Admins can't be suspended (409). Their open jobs and pending bids stay (MVP).
+  - **Frontend:**
+    - Contract page: "Cancel contract" (the employer before funding; the freelancer before approval, with the refund amount in the dialog), "Open dispute" (a reason dialog with a 20–1000 counter), a Dispute card and a Cancelled card with the refund status. A failed payment confirm refetches the contract (it may have been cancelled meanwhile).
+    - The Contracts page's Active tab also shows DISPUTED contracts.
+    - Admin: sidebar Overview (`/dashboard`, real numbers) · Disputes · Users · Contracts. The dispute case page shows the contract, the payments, the reason, the delivery note and the chat (read-only), with Release / Refund + a note and a confirm dialog.
+    - The landing page's dispute and cancel texts now match the spec (no split, no cancel requests).
+  - Tests: Supertest with Prisma, Stripe and the socket mocked: every cancel, dispute and decide rule, the claim races (0 rows → 409), refund keys and pending refunds, the admin routes (403 for everyone else), suspend.
+- Why: one rule ("claim, then pay") covers every money path with no locks and no new statuses, and it reuses D-020's idempotency keys, FAILED rows and minute check. Expiring the session closes the "paid after cancel" hole at its source. Reading refunds back from Stripe works without the webhook listener.
+- Tradeoff I accept:
+  - Once a contract is approved (by the employer or by the auto-release), nobody can cancel or dispute it, even while its payout is on hold.
+  - A CANCELLED contract can wait for its money (refund pending or retried). The books check (Slice 9) must count a PENDING refund as on its way.
+  - The admin's view of a disputed chat doesn't update live.
+  - A suspended user's open jobs and bids stay visible.
+  - A refund that Stripe refuses for good (for example, a charge already refunded by hand in the Stripe Dashboard) is retried every minute, with a FAILED row each time. Don't refund by hand.
+- Revisit if: live mode (then add a refund webhook: it would also catch a refund that fails after Stripe first said it succeeded, which the minute check doesn't see because it re-reads only PENDING refunds), or the admin needs actions on jobs.

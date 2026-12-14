@@ -96,8 +96,29 @@ describe('GET /api/messages?contractId=', () => {
     expect(res.status).toBe(404);
   });
 
-  it('refuses admins (403) until Slice 8, and visitors who are not logged in (401)', async () => {
-    expect((await request(app).get(url).set(loginAs('ADMIN', OUTSIDER_ID))).status).toBe(403);
+  it('an admin reads the chat of a DISPUTED contract, to decide (D-021)', async () => {
+    db.contract.findUnique.mockResolvedValue(chatContract('DISPUTED'));
+    db.message.findMany.mockResolvedValue([savedMessage]);
+
+    const res = await request(app).get(url).set(loginAs('ADMIN', OUTSIDER_ID));
+
+    expect(res.status).toBe(200);
+    expect(res.body.messages).toEqual([savedMessage]);
+  });
+
+  it.each(['AWAITING_FUNDING', 'ACTIVE', 'DELIVERED', 'COMPLETED', 'CANCELLED'])(
+    'an admin gets 404 for a %s contract, and reads no messages',
+    async (status) => {
+      db.contract.findUnique.mockResolvedValue(chatContract(status));
+
+      const res = await request(app).get(url).set(loginAs('ADMIN', OUTSIDER_ID));
+
+      expect(res.status).toBe(404);
+      expect(db.message.findMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses visitors who are not logged in (401)', async () => {
     expect((await request(app).get(url)).status).toBe(401);
   });
 

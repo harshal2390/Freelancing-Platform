@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import AdminOverviewPage from '@/features/admin/AdminOverviewPage';
 import { useGetMeQuery, type UserRole } from '@/features/auth/authApi';
 
 interface Stat {
@@ -28,8 +29,11 @@ interface Step {
   slice?: string;
 }
 
+/** Freelancers and employers: admins get their own overview (AdminOverviewPage). */
+type PartyRole = Exclude<UserRole, 'ADMIN'>;
+
 // Numbers are 0 until the features that produce them exist (jobs, bids, contracts).
-const STATS: Record<UserRole, Stat[]> = {
+const STATS: Record<PartyRole, Stat[]> = {
   FREELANCER: [
     { label: 'Active contracts', value: '0', hint: 'Projects in progress', icon: FileTextIcon },
     { label: 'Pending bids', value: '0', hint: 'Waiting for a reply', icon: SendIcon },
@@ -47,15 +51,9 @@ const STATS: Record<UserRole, Stat[]> = {
     { label: 'Active contracts', value: '0', hint: 'Work in progress', icon: FileTextIcon },
     { label: 'In escrow', value: '$0.00', hint: 'Held until you approve', icon: WalletIcon },
   ],
-  ADMIN: [
-    { label: 'Total in escrow', value: '$0.00', hint: 'Across all contracts', icon: LockIcon },
-    { label: 'Open disputes', value: '0', hint: 'Need a decision', icon: UsersIcon },
-    { label: 'Active contracts', value: '0', hint: 'Platform-wide', icon: FileTextIcon },
-    { label: 'Users', value: '–', hint: 'Freelancers + employers', icon: UsersIcon },
-  ],
 };
 
-const GETTING_STARTED: Record<UserRole, Step[]> = {
+const GETTING_STARTED: Record<PartyRole, Step[]> = {
   FREELANCER: [
     { label: 'Create your account', done: true },
     { label: 'Complete your profile', done: false, slice: 'Slice 3' },
@@ -68,7 +66,6 @@ const GETTING_STARTED: Record<UserRole, Step[]> = {
     { label: 'Hire a freelancer from the bids', done: false, slice: 'Slice 5' },
     { label: 'Fund the contract into escrow', done: false, slice: 'Slice 5' },
   ],
-  ADMIN: [{ label: 'Admin tools', done: false, slice: 'Slice 9' }],
 };
 
 function getGreeting() {
@@ -81,6 +78,7 @@ function getGreeting() {
 export default function DashboardPage() {
   const { data: user } = useGetMeQuery();
   if (!user) return null;
+  if (user.role === 'ADMIN') return <AdminOverviewPage />; // real numbers (Slice 8)
 
   const steps = GETTING_STARTED[user.role];
   const doneCount = steps.filter((step) => step.done).length;

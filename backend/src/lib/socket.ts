@@ -33,3 +33,11 @@ export function createSocketServer(httpServer: HttpServer): Server {
 export function emitToUsers(userIds: string[], event: string, data: object): void {
   io?.to(userIds.map(userRoom)).emit(event, data);
 }
+
+/**
+ * Closes every open connection of a user, e.g. when an admin suspends them (D-021). A new
+ * connection is refused by the login check. Does nothing when the socket server isn't running.
+ */
+export function disconnectUser(userId: string): void {
+  io?.in(userRoom(userId)).disconnectSockets(true);
+}

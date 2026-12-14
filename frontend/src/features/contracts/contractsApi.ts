@@ -13,6 +13,18 @@ export const CONTRACT_STATUSES: Record<ContractStatus, { label: string; classNam
   DISPUTED: { label: 'Disputed', className: 'bg-destructive/10 text-destructive' },
 };
 
+/** A contract's dispute (Slice 8, spec §3.9): both sides see it on the contract page. */
+export interface ContractDispute {
+  id: string;
+  openedById: string;
+  reason: string;
+  status: 'OPEN' | 'RESOLVED';
+  outcome: 'RELEASE' | 'REFUND' | null; // the admin's decision
+  adminNote: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
 /** A contract with its job and both sides' public details (never emails or Stripe ids). */
 export interface Contract {
   id: string;
@@ -30,10 +42,18 @@ export interface Contract {
   deliveryMessage: string | null; // the freelancer's optional note
   deliveredAt: string | null;
   autoReleaseAt: string | null; // the money is released by itself at this time
-  approvedAt: string | null;
+  approvedAt: string | null; // by the employer, or by the auto-release
   completedAt: string | null; // when the payout succeeded
-  /** The latest payout try only (empty before the first one). */
+  // Slice 8 (D-021): cancellation and disputes.
+  cancelledAt: string | null;
+  cancelledById: string | null; // the employer, the freelancer, or an admin (after a dispute)
+  dispute: ContractDispute | null;
+  /**
+   * The latest try to move the money out: a payout (TRANSFER) or a refund (REFUND). Never
+   * both kinds on one contract. Empty before the first try.
+   */
   payments: {
+    type: 'TRANSFER' | 'REFUND';
     status: 'SUCCEEDED' | 'FAILED' | 'PENDING';
     amountCents: number;
     createdAt: string;
@@ -77,9 +97,26 @@ export const formatDateTime = (isoDate: string) =>
     new Date(isoDate),
   );
 
-/** Delivered, but the last payout try failed: the payout check retries it (spec §3.6). */
+/**
+ * The last payout try failed: the payout check retries it (spec §3.6). DELIVERED (approved),
+ * or DISPUTED after an admin decided "release" (§3.9).
+ */
 export const isPayoutOnHold = (contract: Contract) =>
-  contract.status === 'DELIVERED' && contract.payments[0]?.status === 'FAILED';
+  (contract.status === 'DELIVERED' || contract.status === 'DISPUTED') &&
+  contract.payments[0]?.type === 'TRANSFER' &&
+  contract.payments[0].status === 'FAILED';
+
+/**
+ * Where the refund of a cancelled contract is (spec §3.8, D-021). null = nothing to refund
+ * (cancelled before funding, or not cancelled). "On its way": Stripe is finishing it, or our
+ * first try hasn't answered yet. "On hold": Stripe refused it; the refund check retries.
+ */
+export function getRefundState(contract: Contract): 'REFUNDED' | 'ON_ITS_WAY' | 'ON_HOLD' | null {
+  if (contract.status !== 'CANCELLED' || !contract.fundedAt) return null;
+  const latest = contract.payments[0];
+  if (latest?.type !== 'REFUND' || latest.status === 'PENDING') return 'ON_ITS_WAY';
+  return latest.status === 'SUCCEEDED' ? 'REFUNDED' : 'ON_HOLD';
+}
 
 /** Active work past its due date (spec §3.5: shown as a badge, nothing happens automatically). */
 export const isOverdue = (contract: Contract) =>
@@ -93,7 +130,7 @@ export const contractsApi = baseApi.injectEndpoints({
       transformResponse: (response: { contract: Contract }) => response.contract,
       invalidatesTags: ['Contract', 'Bid', 'Job'],
     }),
-    // One status, or several joined by commas (the Active tab asks for "ACTIVE,DELIVERED").
+    // One status, or several joined by commas (the Active tab: "ACTIVE,DELIVERED,DISPUTED").
     getMyContracts: build.query<Contract[], string>({
       query: (status) => ({ url: '/contracts', params: { status } }),
       transformResponse: (response: { contracts: Contract[] }) => response.contracts,
@@ -138,6 +175,24 @@ export const contractsApi = baseApi.injectEndpoints({
       transformResponse: (response: { contract: Contract }) => response.contract,
       invalidatesTags: ['Contract', 'Payout'],
     }),
+    // "Cancel contract" (spec §3.8). Before funding: either side. After: the freelancer, and the
+    // employer gets a full refund. The job closes too, so job lists refetch. On an error (e.g.
+    // 409: just paid or approved) the tags refetch as well, so the page shows the new state.
+    cancelContract: build.mutation<Contract, string>({
+      query: (id) => ({ url: `/contracts/${id}/cancel`, method: 'POST' }),
+      transformResponse: (response: { contract: Contract }) => response.contract,
+      invalidatesTags: ['Contract', 'Job', 'Conversation'],
+    }),
+    // "Open dispute" (spec §3.9): either side, with a reason. The contract becomes DISPUTED.
+    openDispute: build.mutation<Contract, { id: string; reason: string }>({
+      query: ({ id, reason }) => ({
+        url: `/contracts/${id}/dispute`,
+        method: 'POST',
+        data: { reason },
+      }),
+      transformResponse: (response: { contract: Contract }) => response.contract,
+      invalidatesTags: ['Contract', 'Conversation'],
+    }),
   }),
 });
 
@@ -149,4 +204,6 @@ export const {
   useRefreshPaymentMutation,
   useDeliverContractMutation,
   useApproveContractMutation,
+  useCancelContractMutation,
+  useOpenDisputeMutation,
 } = contractsApi;

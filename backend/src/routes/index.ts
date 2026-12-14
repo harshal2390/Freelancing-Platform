@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
+import adminRoutes from './admin.routes';
 import authRoutes from './auth.routes';
 import bidRoutes from './bid.routes';
 import contractRoutes from './contract.routes';
@@ -29,5 +30,6 @@ router.use('/stripe', stripeRoutes);
 router.use('/bids', bidRoutes);
 router.use('/contracts', contractRoutes);
 router.use('/messages', messageRoutes);
+router.use('/admin', adminRoutes);
 
 export default router;

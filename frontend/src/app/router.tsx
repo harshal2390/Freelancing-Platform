@@ -2,6 +2,10 @@ import { Loader2Icon } from 'lucide-react';
 import { createBrowserRouter, Link, Navigate, Outlet, useLocation } from 'react-router';
 import AppLayout from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
+import AdminContractsPage from '@/features/admin/AdminContractsPage';
+import AdminDisputePage from '@/features/admin/AdminDisputePage';
+import AdminDisputesPage from '@/features/admin/AdminDisputesPage';
+import AdminUsersPage from '@/features/admin/AdminUsersPage';
 import { useGetMeQuery, type UserRole } from '@/features/auth/authApi';
 import AuthLayout from '@/features/auth/AuthLayout';
 import { selectIsLoggedIn } from '@/features/auth/authSlice';
@@ -131,6 +135,16 @@ export const router = createBrowserRouter([
               { path: '/contracts', element: <ContractListPage /> },
               { path: '/contracts/:id', element: <ContractDetailPage /> },
               { path: '/messages', element: <MessagesPage /> },
+            ],
+          },
+          {
+            // The admin panel (Slice 8). The admin's overview is /dashboard.
+            element: <RoleRoute roles={['ADMIN']} />,
+            children: [
+              { path: '/admin/disputes', element: <AdminDisputesPage /> },
+              { path: '/admin/disputes/:id', element: <AdminDisputePage /> },
+              { path: '/admin/users', element: <AdminUsersPage /> },
+              { path: '/admin/contracts', element: <AdminContractsPage /> },
             ],
           },
         ],

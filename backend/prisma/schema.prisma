@@ -41,6 +41,9 @@ model User {
   employerContracts   Contract[]         @relation("EmployerContracts")
   freelancerContracts Contract[]         @relation("FreelancerContracts")
   messages            Message[] // chat messages this user sent (Slice 6)
+  cancelledContracts  Contract[]         @relation("CancelledContracts") // Slice 8
+  disputesOpened      Dispute[]          @relation("DisputesOpened")
+  disputesResolved    Dispute[]          @relation("DisputesResolved") // as an admin
 
   @@map("users")
 }
@@ -165,7 +168,7 @@ model Bid {
 
 // ---------- Slice 5: contracts and escrow funding (D-016) ----------
 
-/// Spec §3.5. Slice 5 uses AWAITING_FUNDING and ACTIVE; the others come with later slices.
+/// Spec §3.5.
 enum ContractStatus {
   AWAITING_FUNDING
   ACTIVE
@@ -178,7 +181,7 @@ enum ContractStatus {
 enum PaymentType {
   CHARGE // the employer's payment into escrow (Slice 5)
   TRANSFER // escrow → the freelancer's Stripe account (Slice 7)
-  REFUND // escrow → back to the employer (Slice 8)
+  REFUND // escrow → back to the employer (Slice 8, D-021)
 }
 
 enum PaymentStatus {
@@ -208,30 +211,36 @@ model Contract {
   autoReleaseAt      DateTime?      @map("auto_release_at") // deliveredAt + AUTO_RELEASE_MINUTES
   approvedAt         DateTime?      @map("approved_at") // set = pay out now (retried while it fails)
   completedAt        DateTime?      @map("completed_at") // when the transfer succeeded
+  // Slice 8 (D-021): cancellation. The refund itself is a REFUND payment row.
+  cancelledAt        DateTime?      @map("cancelled_at")
+  cancelledById      String?        @map("cancelled_by_id") @db.Uuid // a party, or the admin who refunded
   createdAt          DateTime       @default(now()) @map("created_at")
   updatedAt          DateTime       @updatedAt @map("updated_at")
 
-  job        Job       @relation(fields: [jobId], references: [id])
-  bid        Bid       @relation(fields: [bidId], references: [id])
-  employer   User      @relation("EmployerContracts", fields: [employerId], references: [id])
-  freelancer User      @relation("FreelancerContracts", fields: [freelancerId], references: [id])
-  payments   Payment[]
-  messages   Message[] // the contract's chat (Slice 6)
+  job         Job       @relation(fields: [jobId], references: [id])
+  bid         Bid       @relation(fields: [bidId], references: [id])
+  employer    User      @relation("EmployerContracts", fields: [employerId], references: [id])
+  freelancer  User      @relation("FreelancerContracts", fields: [freelancerId], references: [id])
+  payments    Payment[]
+  messages    Message[] // the contract's chat (Slice 6)
+  cancelledBy User?     @relation("CancelledContracts", fields: [cancelledById], references: [id])
+  dispute     Dispute? // at most one, ever (Slice 8)
 
   @@index([employerId])
   @@index([freelancerId])
   @@map("contracts")
 }
 
-/// A row when Stripe confirms money moved (D-016), and for a failed transfer (D-020).
+/// A row when Stripe confirms money moved (D-016), for a failed transfer (D-020),
+/// and for each refund try, with Stripe's status (D-021).
 model Payment {
   id          String        @id @default(uuid()) @db.Uuid
   contractId  String        @map("contract_id") @db.Uuid
   type        PaymentType
   status      PaymentStatus
   amountCents Int           @map("amount_cents")
-  // "pi_..." for a charge, "tr_..." for a transfer: the same payment can't be saved twice.
-  // Empty for a failed transfer (Postgres allows many nulls in a unique column).
+  // "pi_..." for a charge, "tr_..." for a transfer, "re_..." for a refund: the same payment can't be saved twice.
+  // Empty for a refused transfer or refund (Postgres allows many nulls in a unique column).
   stripeId    String?       @unique @map("stripe_id")
   createdAt   DateTime      @default(now()) @map("created_at")
 
@@ -258,4 +267,38 @@ model Message {
 
   @@index([contractId, createdAt]) // one chat's messages, in order
   @@map("messages")
+}
+
+// ---------- Slice 8: disputes (D-021) ----------
+
+enum DisputeStatus {
+  OPEN
+  RESOLVED
+}
+
+enum DisputeOutcome {
+  RELEASE // the admin pays the freelancer
+  REFUND // the admin refunds the employer
+}
+
+/// Opened by either side of an ACTIVE or DELIVERED contract, decided by an admin (spec §3.9).
+model Dispute {
+  id           String          @id @default(uuid()) @db.Uuid
+  contractId   String          @unique @map("contract_id") @db.Uuid // one dispute per contract, ever
+  openedById   String          @map("opened_by_id") @db.Uuid
+  reason       String // 20-1000 characters, saved trimmed
+  status       DisputeStatus   @default(OPEN)
+  outcome      DisputeOutcome?
+  adminNote    String?         @map("admin_note") // optional, up to 1000
+  resolvedById String?         @map("resolved_by_id") @db.Uuid
+  resolvedAt   DateTime?       @map("resolved_at")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  contract   Contract @relation(fields: [contractId], references: [id])
+  openedBy   User     @relation("DisputesOpened", fields: [openedById], references: [id])
+  resolvedBy User?    @relation("DisputesResolved", fields: [resolvedById], references: [id])
+
+  @@index([status, createdAt]) // the admin's queue, oldest first
+  @@map("disputes")
 }

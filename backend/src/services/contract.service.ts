@@ -40,12 +40,27 @@ export const contractView = {
   omit: { checkoutSessionId: true },
   include: {
     ...withJobAndParties,
-    // The latest payout try (D-020): FAILED while the contract is DELIVERED = "Payout on hold".
+    // The latest try to move the money out (D-020, D-021): a payout to the freelancer, or a
+    // refund to the employer. Never both: only one of them can claim the contract.
+    // A FAILED payout = "Payout on hold"; a FAILED refund = "Refund on hold".
     payments: {
-      where: { type: 'TRANSFER' },
-      select: { status: true, amountCents: true, createdAt: true },
+      where: { type: { in: ['TRANSFER', 'REFUND'] } },
+      select: { type: true, status: true, amountCents: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: 1,
+    },
+    // The dispute, if any: both sides see it on the contract page (spec §3.9).
+    dispute: {
+      select: {
+        id: true,
+        openedById: true,
+        reason: true,
+        status: true,
+        outcome: true,
+        adminNote: true,
+        createdAt: true,
+        resolvedAt: true,
+      },
     },
   },
 } satisfies Prisma.ContractDefaultArgs;
@@ -53,8 +68,8 @@ export const contractView = {
 export type ContractView = Prisma.ContractGetPayload<typeof contractView>;
 
 /**
- * Every allowed contract status change (spec §3.5, D-020). Anything else is refused (409).
- * COMPLETED and CANCELLED are final. Slice 8 adds the cancel and dispute moves that use it.
+ * Every allowed contract status change (spec §3.5, D-020, D-021). Anything else is refused (409).
+ * COMPLETED and CANCELLED are final.
  */
 const ALLOWED_TRANSITIONS: Record<ContractStatus, ContractStatus[]> = {
   AWAITING_FUNDING: ['ACTIVE', 'CANCELLED'],
@@ -69,22 +84,54 @@ const ALLOWED_TRANSITIONS: Record<ContractStatus, ContractStatus[]> = {
  * The ONE way a contract's status changes. It checks the table above, then updates only if the
  * status is still `from` (a conditional update), so of two requests at the same moment only one
  * wins. Returns false when the contract wasn't `from` any more (someone else changed it first).
+ * `onlyIf` adds conditions to that update, e.g. `{ approvedAt: null }`: a cancel or a dispute
+ * only wins while the contract isn't approved (claim first, then pay: D-021).
  */
 export async function changeContractStatus(
   tx: Prisma.TransactionClient,
   contractId: string,
   from: ContractStatus,
   to: ContractStatus,
-  data: Omit<Prisma.ContractUpdateManyMutationInput, 'status'> = {},
+  data: Omit<Prisma.ContractUncheckedUpdateManyInput, 'status'> = {}, // "unchecked": ids too
+  onlyIf: Prisma.ContractWhereInput = {},
 ): Promise<boolean> {
   if (!ALLOWED_TRANSITIONS[from].includes(to)) {
     throw new ApiError(409, `A contract can't go from ${from} to ${to}`);
   }
   const { count } = await tx.contract.updateMany({
-    where: { id: contractId, status: from },
+    where: { ...onlyIf, id: contractId, status: from },
     data: { ...data, status: to },
   });
   return count > 0;
+}
+
+/**
+ * The ONE way a contract becomes CANCELLED (spec §3.8, D-021): the status, when and who (a party,
+ * or the admin who refunded), and its job, in the caller's transaction. Returns false when the
+ * contract changed first. The refund, if any, comes after (payout.service.ts).
+ */
+export async function markContractCancelled(
+  tx: Prisma.TransactionClient,
+  contract: { id: string; jobId: string },
+  from: ContractStatus,
+  cancelledById: string,
+  onlyIf: Prisma.ContractWhereInput = {},
+): Promise<boolean> {
+  const cancelled = await changeContractStatus(
+    tx,
+    contract.id,
+    from,
+    'CANCELLED',
+    { cancelledAt: new Date(), cancelledById },
+    onlyIf,
+  );
+  if (cancelled) {
+    await tx.job.updateMany({
+      where: { id: contract.jobId, status: 'IN_PROGRESS' },
+      data: { status: 'CANCELLED' },
+    });
+  }
+  return cancelled;
 }
 
 /** The freelancer's fee in cents, rounded to the nearest cent (spec §3.7). 60000 → 6000. */
@@ -252,11 +299,51 @@ export async function startContractCheckout(
   );
   if (!session.client_secret) throw new Error('Stripe returned a session without a client secret');
 
-  await prisma.contract.update({
-    where: { id: contract.id },
+  // Saved only while the contract still awaits funding. If a cancel won in the meantime, we
+  // never hand out this session's client secret, so nobody can pay it (D-021).
+  const { count } = await prisma.contract.updateMany({
+    where: { id: contract.id, status: 'AWAITING_FUNDING' },
     data: { checkoutSessionId: session.id },
   });
+  if (count === 0) {
+    throw new ApiError(409, 'Only a contract that is awaiting funding can be paid');
+  }
   return { clientSecret: session.client_secret };
+}
+
+/**
+ * Before an unfunded contract is cancelled (spec §3.8, D-021): makes sure its payment form can't
+ * be paid any more. An open Checkout Session is expired. If Stripe says it was paid a moment
+ * before, the contract is funded instead and the cancel is refused (409).
+ */
+export async function closeContractCheckout(checkoutSessionId: string): Promise<void> {
+  const retrieveSession = () =>
+    stripe.checkout.sessions.retrieve(checkoutSessionId, { expand: ['payment_intent'] });
+
+  let session = await retrieveSession();
+  if (session.status === 'open') {
+    try {
+      session = await stripe.checkout.sessions.expire(checkoutSessionId);
+    } catch (error) {
+      // Paid (or expired) between our read and the expire: read it again.
+      session = await retrieveSession();
+      if (session.status === 'open') throw error;
+    }
+  }
+  if (session.status !== 'complete') return; // expired: it can't be paid any more
+
+  if (session.payment_status === 'paid') {
+    await prisma.$transaction((tx) => fundContractFromSession(tx, session));
+    throw new ApiError(409, 'This contract was just paid, so it is funded now');
+  }
+  const intent = session.payment_intent;
+  if (intent && typeof intent !== 'string' && intent.status === 'processing') {
+    throw new ApiError(
+      409,
+      'A payment for this contract is still processing. Please check back later.',
+    );
+  }
+  // Complete, but its payment failed: nothing more can be paid with it.
 }
 
 /**
@@ -323,7 +410,7 @@ export async function fundContractFromSession(
     const known = await tx.payment.findUnique({ where: { stripeId: paymentIntentId } });
     if (!known) {
       console.error(
-        `Payment ${paymentIntentId} arrived for contract ${contract.id}, which isn't awaiting funding: refund it (Slice 8 automates this)`,
+        `Payment ${paymentIntentId} arrived for contract ${contract.id}, which isn't awaiting funding: refund it by hand in the Stripe Dashboard`,
       );
     }
     return false;

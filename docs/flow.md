@@ -2,7 +2,7 @@
 
 FreelanceHub is an escrow freelancing platform. Employers post jobs and freelancers bid on them. The employer accepts one bid and pays the full amount up front into escrow (held by Stripe). The freelancer is paid only when the employer approves the work, or 7 days after delivery if the employer doesn't respond.
 
-It is a React single-page app (`frontend/`, port 5173) talking to an Express JSON API (`backend/`, port 4000, under `/api`) backed by PostgreSQL through Prisma. **Built so far:** Slice 1 (setup), Slice 2 (auth + design), Slice 3 (profiles + jobs + Cloudinary images), Slice 4 (Stripe Connect onboarding + webhook base + bids, `c810cbd`) Slice 5 (hire → contract → fund escrow with the Payment Element, D-016, `30a4cd4`; the payment form moved to its own file in `17d2dd1`, D-017) and Slice 6 (real-time chat with a Socket.IO "doorbell" + the Messages page, D-019, not committed yet). Everything else below is marked _planned_. There are no notifications (D-018).
+It is a React single-page app (`frontend/`, port 5173) talking to an Express JSON API (`backend/`, port 4000, under `/api`) backed by PostgreSQL through Prisma. **Built so far:** Slice 1 (setup), Slice 2 (auth + design), Slice 3 (profiles + jobs + Cloudinary images), Slice 4 (Stripe Connect onboarding + webhook base + bids, `c810cbd`) Slice 5 (hire → contract → fund escrow with the Payment Element, D-016, `30a4cd4`; the payment form moved to its own file in `17d2dd1`, D-017), Slice 6 (real-time chat with a Socket.IO "doorbell" + the Messages page, D-019, `5014023`), Slice 7 (deliver → approve → payout + auto-release, D-020, `f11a161`) and Slice 8 (cancel + refunds + disputes + admin panel, D-021, not committed yet). Slice 9 (Playwright + books check) is _planned_. There are no notifications (D-018).
 
 ## Main modules (name, what it does, depends on)
 
@@ -15,7 +15,7 @@ It is a React single-page app (`frontend/`, port 5173) talking to an Express JSO
 | `lib/prisma.ts`                                                                     | The one Prisma client. Hides `passwordHash` from every query by default (`omit`, D-011).                                                                             | config                              |
 | `routes/index.ts`                                                                   | Mounts all feature routers + `GET /api/health` (checks the DB with `SELECT 1`).                                                                                      | feature routes                      |
 | Auth feature: `auth.routes` → `auth.controller` → `auth.service` + `auth.validator` | Signup, login, "who am I". Routes pick middleware, controllers handle `req`/`res` only, services hold the logic, validators are zod schemas.                         | Prisma, bcryptjs, jsonwebtoken, zod |
-| `middlewares/auth.middleware.ts`                                                    | `requireAuth` (checks the JWT, loads the user from the DB, blocks suspended users) and `requireRole('EMPLOYER')`.                                                    | auth.service                        |
+| `middlewares/auth.middleware.ts`                                                    | `requireAuth` (checks the JWT, loads the user from the DB, a suspended user gets 401) and `requireRole('EMPLOYER')`.                                                 | auth.service                        |
 | `middlewares/validate.middleware.ts`                                                | `validateBody(schema)`: runs zod, returns 400 with field errors.                                                                                                     | zod                                 |
 | `middlewares/error.middleware.ts`                                                   | 404 for unknown routes. Turns any thrown error into JSON (`ApiError` → its status, anything else → 500).                                                             | `utils/ApiError.ts`                 |
 
@@ -25,7 +25,7 @@ It is a React single-page app (`frontend/`, port 5173) talking to an Express JSO
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | `main.tsx`                                 | Wraps the app in Redux Provider, ThemeProvider (light/dark), Router and Toaster.                                                | everything below             |
 | `lib/axios.ts`                             | The one axios instance (`baseURL: /api`, adds `Authorization: Bearer <token>`), token helpers for localStorage, `toApiError`.   | axios                        |
-| `app/api.ts`                               | RTK Query base API using `axiosBaseQuery`. A 401 while logged in dispatches `loggedOut`.                                        | lib/axios, authSlice         |
+| `app/api.ts`                               | RTK Query base API using `axiosBaseQuery`. A 401 while logged in dispatches `loggedOut` and shows why (toast).                  | lib/axios, authSlice         |
 | `app/store.ts`                             | Redux store. A listener saves the token on `loggedIn`, and on `loggedOut` clears localStorage and the RTK Query cache.          | authSlice, api               |
 | `app/router.tsx`                           | Routes + guards: `ProtectedRoute` (needs a token, loads `/auth/me` first) and `GuestRoute` (login/signup only when logged out). | react-router, authApi        |
 | `features/auth/`                           | `authSlice` (holds the token), `authApi` (signup/login/me endpoints), `AuthLayout`, `LoginPage`, `SignupPage`.                  | api, react-hook-form, sonner |
@@ -59,7 +59,12 @@ It is a React single-page app (`frontend/`, port 5173) talking to an Express JSO
 - Backend: `payout.service` (`approveContract`, `releaseContractPayment`, `runReleaseCheck`, `listMyPayouts`), and in `contract.service` the `ALLOWED_TRANSITIONS` table + `changeContractStatus` (the one way a status changes) and `deliverContract`. New routes `POST /contracts/:id/deliver`, `POST /contracts/:id/approve`, `GET /stripe/payouts`. `server.ts` starts the payout check with `node-cron` and stops it on shutdown. The `account.updated` webhook re-reads the account from Stripe. `config/env.ts` reads `AUTO_RELEASE_MINUTES` (default 10080) and `RELEASE_CHECK_CRON` (default every minute). New library: `node-cron`.
 - Frontend: in `ContractDetailPage` the local `DeliverButton` (dialog with an optional message), `ApproveButton` (confirm dialog), `DeliveryNoteCard` and the new `NextStep` states (waiting for approval, payout on hold, paid out); the Active tab of `ContractListPage` also shows DELIVERED; `PayoutList` on `PayoutsPage`; the `'Payout'` cache tag.
 
-**Planned modules:** cancel + disputes + admin panel (8: the old Slices 8 and 9 merged, D-018), Playwright + books check (9).
+**Built in Slice 8 (D-021):**
+
+- Backend: in `payout.service` the claim-first payout paths, `refundContractPayment`, `runRefundCheck` and `cancelContract`; new `dispute.service` (`openDispute`, `listDisputes`, `getDisputeCase`, `decideDispute`) and `admin.service` (`getAdminOverview`, `listUsers`, `setUserSuspended`, `listAdminContracts`); in `contract.service` `markContractCancelled`, `closeContractCheckout` and a conditional save in `startContractCheckout`. New routes `POST /contracts/:id/cancel`, `POST /contracts/:id/dispute` and `routes/admin.routes.ts` (8 admin-only routes). `lib/socket.ts` gets `disconnectUser`. The minute job in `server.ts` now runs the payout check and then the refund check. A suspended user's token gets 401. New migration `cancellations_and_disputes`.
+- Frontend: in `ContractDetailPage` the local `CancelButton`, `OpenDisputeButton`, `ContractActions` ("Something wrong?"), `DisputeCard` and `CancelledCard`, plus the disputed and refund states of `NextStep`. `ContractListPage` notes for refunds and disputes (the Active tab also shows DISPUTED). New `features/admin/` (`adminApi`, `AdminOverviewPage` (the admin's dashboard), `AdminDisputesPage`, `AdminDisputePage`, `AdminUsersPage`, `AdminContractsPage`), the `'Admin'` cache tag, and any 401 with a saved token logs the user out with a toast (`app/api.ts`). No new library.
+
+**Planned modules:** Playwright + books check (9).
 
 ## Flow of the main feature(s)
 
@@ -117,7 +122,7 @@ Signup is the same through `registerUser`: it hashes the password and creates th
 6. Payment methods that need another page come back to `/contracts/:id?payment=return` → the page runs the same re-check.
 7. `GET /api/contracts?status=` and `GET /api/contracts/:id` show only your own contracts (employer or freelancer; anyone else → 404). No emails, Stripe ids or session ids in the API.
 
-**8. Escrow lifecycle (Slices 5 and 7 built, Slice 8 planned)**
+**8. Escrow lifecycle (Slices 5, 7 and 8 built)**
 
 1. The employer posts a job. Freelancers with a complete profile and a Stripe account bid.
 2. The employer accepts a bid → a contract is created (`AWAITING_FUNDING`, job `IN_PROGRESS`) → the employer pays the **price** (a Stripe charge to the platform account = the money is held) → the webhook sets `ACTIVE`.
@@ -126,18 +131,29 @@ Signup is the same through `registerUser`: it hashes the password and creates th
    - Stripe first: `transfers.create` (price − fee, USD, to the freelancer's account, `transfer_group` = contract id) with the idempotency key `transfer-<contractId>-<number of FAILED transfer rows>`.
    - Then one transaction: `DELIVERED → COMPLETED` (conditional), the `TRANSFER` payment row (`SUCCEEDED`, `tr_…`), the job `COMPLETED`.
    - Stripe says no (e.g. too little available balance): a `FAILED` row with no Stripe id, the contract stays `DELIVERED` ("Payout on hold"). A lost connection, 409, 429 or 5xx saves nothing, so the next try reuses the same key.
-5. Every minute `runReleaseCheck` (node-cron) pays every `DELIVERED` contract whose `auto_release_at` has passed or that is approved (= retry). `DISPUTED` is never picked. An approval and the check at the same moment send the same key, so Stripe returns one transfer and only one DB update wins (E11).
+5. Every minute `runReleaseCheck` (node-cron) first **claims** every `DELIVERED` contract whose `auto_release_at` has passed (one update sets `approved_at`), then pays every claimed contract: approved and not paid yet (= retry), or `DISPUTED` and decided RELEASE. An open dispute is never picked. An approval and the check at the same moment update the same row, so only one claim wins (D-021).
 6. Payouts page → `GET /api/stripe/payouts` → one row per contract with a payout try: Paid or On hold.
-7. Things go wrong:
-   - The freelancer cancels → full refund → `CANCELLED`.
-   - Either side opens a dispute (`DISPUTED`, auto-release stops) → the admin chooses release or refund (Slice 8).
+7. Things go wrong: the freelancer cancels (full refund), or either side opens a dispute and the admin decides. See 10.
 
 Spec v2 (D-012) has no "request changes", no split payouts and no cancellation requests.
+
+**10. Cancel, refund, dispute, admin (built, Slice 8, D-021)**
+
+Claim first, then pay: every path that moves money out first wins **one** conditional update in the database, and only the winner calls Stripe (with an idempotency key). Money goes out once: a payout or a refund, never both.
+
+1. **Cancel before funding** (either side) → `POST /api/contracts/:id/cancel` → if a Stripe payment form (Checkout Session) exists, `closeContractCheckout` reads it: open → expired at Stripe; already paid → the contract is funded instead and the cancel gets 409 "This contract was just paid, so it is funded now"; still processing → 409. Then `AWAITING_FUNDING → CANCELLED` (`cancelled_at`, `cancelled_by_id`) only if no new form was opened meanwhile, and the job → `CANCELLED`. A payment form made at the same moment is saved only while the contract still awaits funding, so its client secret is never sent after a cancel.
+2. **Cancel after funding** (freelancer only; the employer gets 403 "Open a dispute instead") → `ACTIVE` or `DELIVERED`, not approved → the claim: → `CANCELLED` only `where approved_at is null` → `refundContractPayment`: `refunds.create` (the full price, on the charge's `pi_…`) with the key `refund-<contractId>-<number of FAILED refund rows>` → a `REFUND` row with Stripe's status: succeeded → `SUCCEEDED` ("Refunded"), pending → `PENDING` ("Refund on its way"), a 4xx refusal → `FAILED` with no Stripe id ("Refund on hold"). Approved or completed → 409.
+3. **Every minute, after the payout check**, `runRefundCheck`: re-reads each `PENDING` refund at Stripe and saves how it ended; then refunds every `CANCELLED` contract with a charge and no succeeded or pending refund (never tried, or refused before) with the next key.
+4. **Open a dispute** (either side) → `POST /api/contracts/:id/dispute { reason }` (20–1000 characters, trimmed) → only `ACTIVE` or `DELIVERED`, not approved → `→ DISPUTED where approved_at is null` + a `disputes` row (`OPEN`), in one transaction. One dispute per contract. Auto-release, approve, deliver and cancel all stop. Both sides keep chatting.
+5. **Admin** → Disputes queue (`GET /api/admin/disputes?status=OPEN`, the oldest first) → a case (`GET /api/admin/disputes/:id`: the reason, the delivery, both emails, the Stripe account, every payment with its Stripe id) + the chat, read-only (`GET /api/messages?contractId=`, allowed for an admin only while the contract is `DISPUTED`).
+6. **Decide** → `POST /api/admin/disputes/:id/decide { outcome: RELEASE | REFUND, note? }` → the claim is the dispute's `OPEN → RESOLVED` (a second decision gets 409) → RELEASE: `releaseContractPayment` (`DISPUTED → COMPLETED` once paid); REFUND: in the same transaction `DISPUTED → CANCELLED` (cancelled by the admin), then `refundContractPayment`. A refused payout or refund is retried by the minute checks.
+7. **Suspend** (`POST /api/admin/users/:id/suspend`, not admins) → the user's open sockets are closed, their token gets 401 "This account is suspended" (the open tab logs out with a toast), login gets 403. `unsuspend` undoes it.
+8. **Overview** (`GET /api/admin/overview`): users by role, suspended, contracts by status, open disputes, and money: held in escrow = all charges − payouts − refunds − our fees (a pending refund is still held).
 
 **9. Chat (built, Slice 6, D-019)**
 
 1. Logging in mounts `AppLayout`, which connects the socket (`socket.connect()`). The token goes in the handshake; `authenticateSocket` checks it (valid, user exists, not suspended) and the socket joins `user:<id>`. A refused socket never connects. Logging out disconnects it.
-2. Contract page → `ChatPanel` → `GET /api/messages?contractId=` (only that contract's employer and freelancer; anyone else 404, admins 403) → every message, oldest first.
+2. Contract page → `ChatPanel` → `GET /api/messages?contractId=` (only that contract's employer and freelancer; anyone else 404; an admin may read, never write, while the contract is `DISPUTED`, Slice 8) → every message, oldest first. Sending, the inbox and "mark read" stay employer and freelancer only (admins 403).
 3. Send (Enter) → `POST /api/messages { contractId, text }` → zod trims and checks 1–2000 → 409 if the contract is COMPLETED or CANCELLED → saved → `emitToUsers([employer, freelancer], 'message:new', { contractId })`. The ring holds no text.
 4. Every open tab of both people hears the ring → `AppLayout` invalidates that chat's `'Message'` tag and `'Conversation'` → `getMessages` and `getConversations` fetch again (with the normal access check).
 5. The receiver's chat now shows an unread message from the other person → `POST /api/messages/read { contractId }` → their messages get `read_at` (no ring: there are no "Seen" ticks).
@@ -159,14 +175,16 @@ Spec v2 (D-012) has no "request changes", no split payouts and no cancellation r
 - Slice 7: `contracts` + `delivery_message`, `delivered_at`, `auto_release_at`, `approved_at`, `completed_at`. `payments.stripe_id` is nullable now (a `FAILED` transfer has none) and a `FAILED` transfer also gets a row (D-020).
 - Slice 6: `messages`: `contract_id`, `sender_id`, `text` (1–2000, saved trimmed), `read_at` (empty = the other person hasn't opened it), `created_at`. Index on (`contract_id`, `created_at`). No receiver column: it's the other person on the contract. Foreign keys are `RESTRICT`.
 
+- Slice 8: `contracts` + `cancelled_at`, `cancelled_by_id` (the employer, the freelancer or the admin who decided REFUND). `disputes`: `contract_id` (unique: one per contract), `opened_by_id`, `reason`, `status` (`OPEN` | `RESOLVED`), `outcome` (`RELEASE` | `REFUND`, empty while open), `admin_note`, `resolved_by_id`, `resolved_at`, `created_at`, `updated_at`; index on (`status`, `created_at`). `payments` now also gets `REFUND` rows (`PENDING`, `SUCCEEDED`, or `FAILED` with no Stripe id) (D-021).
+
 Naming: camelCase in code, snake_case in the database (`@map`). Migrations are in `backend/prisma/migrations/`. Test users come from `npm run db:seed`.
 
-**Planned** (key fields are in spec §5; exact columns are fixed in each slice): `cancelled_at` on `contracts` and `disputes` (8). No notifications table (D-018) and no attachments table in the MVP.
+**Not planned:** no notifications table (D-018) and no attachments table in the MVP.
 
 ## External services and how we talk to them
 
 - **PostgreSQL 18** (local, DB `freelancehub`): through Prisma Client only. `DATABASE_URL` is in `backend/.env`.
-- **Stripe Connect** (onboarding + webhook built in Slice 4; escrow charges built in Slice 5; transfers built in Slice 7 (from the platform's **available** balance, D-020: test charges made with card `4000 0000 0000 0077` go straight to it); refunds planned; US test mode, D-004): the backend uses the Stripe Node SDK with the secret key. Freelancers onboard through Stripe-hosted Express onboarding. Employers pay through Checkout Sessions with the Payment Element on our contract page (D-016): the browser loads Stripe.js with the **publishable** key (`pk_test_…`), and importing `@stripe/stripe-js` loads Stripe's script on every page (Stripe uses it to spot fraud). Payments use separate charges and transfers (`transfer_group` = contract id). Stripe tells us about events through a webhook at `POST /api/stripe/webhook` (signature checked, each event processed once, D-015). Locally the Stripe CLI forwards events: `stripe listen --events "account.updated,checkout.session.completed,checkout.session.async_payment_succeeded" --forward-to localhost:4000/api/stripe/webhook` (with the sandbox's test key if the CLI is logged in to another account; `STRIPE_WEBHOOK_SECRET` = the secret this window prints).
+- **Stripe Connect** (onboarding + webhook built in Slice 4; escrow charges built in Slice 5; transfers built in Slice 7 (from the platform's **available** balance, D-020: test charges made with card `4000 0000 0000 0077` go straight to it); refunds built in Slice 8 (also from the available balance; when it's too low, Stripe keeps a card refund `pending` and finishes it by itself, D-021); US test mode, D-004): the backend uses the Stripe Node SDK with the secret key. Freelancers onboard through Stripe-hosted Express onboarding. Employers pay through Checkout Sessions with the Payment Element on our contract page (D-016): the browser loads Stripe.js with the **publishable** key (`pk_test_…`), and importing `@stripe/stripe-js` loads Stripe's script on every page (Stripe uses it to spot fraud). Payments use separate charges and transfers (`transfer_group` = contract id). Stripe tells us about events through a webhook at `POST /api/stripe/webhook` (signature checked, each event processed once, D-015). Locally the Stripe CLI forwards events: `stripe listen --events "account.updated,checkout.session.completed,checkout.session.async_payment_succeeded" --forward-to localhost:4000/api/stripe/webhook` (with the sandbox's test key if the CLI is logged in to another account; `STRIPE_WEBHOOK_SECRET` = the secret this window prints).
 - **Socket.IO** (built, Slice 6, D-019): runs inside our own server on port 4000 at `/socket.io`, for chat only (no notifications, D-018). It's a doorbell: the server sends `message:new { contractId }`, and the browser fetches the messages over REST. In dev the browser reaches it through the Vite proxy (`ws: true`), so there's no CORS setup.
 - **No email service**: no emails at all, and no forgot-password (D-009).
 

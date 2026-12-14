@@ -20,7 +20,6 @@ jest.mock('../src/lib/prisma', () => {
       findMany: jest.fn(),
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
-      update: jest.fn(),
       updateMany: jest.fn(),
     },
     payment: { create: jest.fn(), findUnique: jest.fn() },
@@ -250,9 +249,15 @@ describe('GET /api/contracts', () => {
     expect(include.employer.select).not.toHaveProperty('email');
     expect(include.freelancer.select).not.toHaveProperty('email');
     expect(include.freelancer.select.freelancerProfile.select).toEqual({ location: true });
-    // Only the latest payout try, without its Stripe id (D-020).
-    expect(include.payments).toMatchObject({ where: { type: 'TRANSFER' }, take: 1 });
+    // Only the latest payout or refund try, without its Stripe id (D-020, D-021).
+    expect(include.payments).toMatchObject({
+      where: { type: { in: ['TRANSFER', 'REFUND'] } },
+      take: 1,
+    });
     expect(include.payments.select).not.toHaveProperty('stripeId');
+    // The dispute, without who decided it (only admins see that).
+    expect(include.dispute.select).toMatchObject({ reason: true, outcome: true, adminNote: true });
+    expect(include.dispute.select).not.toHaveProperty('resolvedById');
   });
 
   it('400 for an unknown status, 403 for an admin', async () => {
@@ -292,6 +297,7 @@ describe('GET /api/contracts/:id', () => {
 describe('POST /api/contracts/:id/checkout (fund escrow)', () => {
   beforeEach(() => {
     db.contract.findUnique.mockResolvedValue(awaitingContract);
+    db.contract.updateMany.mockResolvedValue({ count: 1 });
     createSession.mockResolvedValue({
       id: 'cs_test_new',
       client_secret: 'cs_test_new_secret_abc',
@@ -320,10 +326,20 @@ describe('POST /api/contracts/:id/checkout (fund escrow)', () => {
     expect(params).not.toHaveProperty('payment_method_types'); // the Dashboard decides
     // A double click sends the same key, so Stripe returns the same session.
     expect(options).toEqual({ idempotencyKey: `checkout-${CONTRACT_ID}-first` });
-    expect(db.contract.update).toHaveBeenCalledWith({
-      where: { id: CONTRACT_ID },
+    // Saved only while still awaiting funding (a cancel at the same moment wins, D-021).
+    expect(db.contract.updateMany).toHaveBeenCalledWith({
+      where: { id: CONTRACT_ID, status: 'AWAITING_FUNDING' },
       data: { checkoutSessionId: 'cs_test_new' },
     });
+  });
+
+  it('cancelled while the session was being made: 409, and its client secret is never sent', async () => {
+    db.contract.updateMany.mockResolvedValue({ count: 0 });
+
+    const response = await startCheckout();
+
+    expect(response.status).toBe(409);
+    expect(response.body).not.toHaveProperty('clientSecret');
   });
 
   it('reuses the saved session while it is open (no second session)', async () => {
@@ -591,6 +607,18 @@ describe('allowed status changes (spec §3.5, D-020)', () => {
   it('returns false when another request changed the status first (0 rows)', async () => {
     db.contract.updateMany.mockResolvedValue({ count: 0 });
     await expect(changeContractStatus(tx, CONTRACT_ID, 'ACTIVE', 'DELIVERED')).resolves.toBe(false);
+  });
+
+  it('onlyIf adds conditions to the update, but never replaces the id or the status (D-021)', async () => {
+    db.contract.updateMany.mockResolvedValue({ count: 1 });
+    const sneaky = { approvedAt: null, id: 'another-id', status: 'COMPLETED' } as never;
+
+    await changeContractStatus(tx, CONTRACT_ID, 'ACTIVE', 'CANCELLED', {}, sneaky);
+
+    expect(db.contract.updateMany).toHaveBeenCalledWith({
+      where: { approvedAt: null, id: CONTRACT_ID, status: 'ACTIVE' },
+      data: { status: 'CANCELLED' },
+    });
   });
 });
 
