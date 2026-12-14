@@ -12,6 +12,7 @@ import {
   CONTRACT_STATUSES,
   formatDate,
   getOtherPartyName,
+  getRefundState,
   isOverdue,
   isPayoutOnHold,
   useGetMyContractsQuery,
@@ -19,24 +20,41 @@ import {
   type ContractStatus,
 } from './contractsApi';
 
-/** The tabs (D-016). Disputed contracts get their place with Slice 8. */
+/** The tabs (D-016). */
 const TABS: ContractStatus[] = ['AWAITING_FUNDING', 'ACTIVE', 'COMPLETED', 'CANCELLED'];
 
-/** The Active tab also shows delivered work that waits for approval (D-020). */
-const TAB_QUERY: Partial<Record<ContractStatus, string>> = { ACTIVE: 'ACTIVE,DELIVERED' };
+/**
+ * The Active tab also shows delivered work that waits for approval (D-020), and disputed work
+ * that waits for an admin (D-021): the money is still in escrow for all three.
+ */
+const TAB_QUERY: Partial<Record<ContractStatus, string>> = { ACTIVE: 'ACTIVE,DELIVERED,DISPUTED' };
 
-/** The small line under the price: the next date that matters. */
+/** The small line under the price: what's happening with the money, or the next date. */
+function getRowNote(contract: Contract): string | null {
+  const refund = getRefundState(contract);
+  if (contract.status === 'COMPLETED' && contract.completedAt) {
+    return `Paid out ${formatDate(contract.completedAt)}`;
+  }
+  if (isPayoutOnHold(contract)) return 'Payout on hold';
+  if (contract.status === 'DISPUTED') {
+    return contract.dispute?.status === 'RESOLVED'
+      ? 'Decided: payout on its way'
+      : 'Dispute open: an admin decides';
+  }
+  if (refund === 'REFUNDED') return 'Refunded to the employer';
+  if (refund === 'ON_ITS_WAY') return 'Refund on its way';
+  if (refund === 'ON_HOLD') return 'Refund on hold';
+  if (contract.status === 'CANCELLED' && contract.cancelledAt) {
+    return `Cancelled ${formatDate(contract.cancelledAt)}`;
+  }
+  if (contract.status === 'DELIVERED' && contract.autoReleaseAt) {
+    return `Auto-release ${formatDate(contract.autoReleaseAt)}`;
+  }
+  return contract.dueAt ? `Due ${formatDate(contract.dueAt)}` : null;
+}
+
 function RowNote({ contract }: { contract: Contract }) {
-  const text =
-    contract.status === 'COMPLETED' && contract.completedAt
-      ? `Paid out ${formatDate(contract.completedAt)}`
-      : isPayoutOnHold(contract)
-        ? 'Payout on hold'
-        : contract.status === 'DELIVERED' && contract.autoReleaseAt
-          ? `Auto-release ${formatDate(contract.autoReleaseAt)}`
-          : contract.dueAt
-            ? `Due ${formatDate(contract.dueAt)}`
-            : null;
+  const text = getRowNote(contract);
   return text && <p className="text-xs text-muted-foreground">{text}</p>;
 }
 

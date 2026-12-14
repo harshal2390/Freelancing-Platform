@@ -2,12 +2,14 @@ import type { Request, Response } from 'express';
 import {
   deliverContract,
   getContractForParty,
+  getDashboardSummary,
   hireFreelancer,
   listMyContracts,
   refreshContractPayment,
   startContractCheckout,
 } from '../services/contract.service';
-import { approveContract } from '../services/payout.service';
+import { openDispute } from '../services/dispute.service';
+import { approveContract, cancelContract } from '../services/payout.service';
 
 // `:id` is checked by validateIdParam, and query strings by validateQuery (res.locals.query).
 
@@ -19,6 +21,11 @@ export async function postContract(req: Request, res: Response): Promise<void> {
 /** GET /api/contracts?status= (employer or freelancer: own contracts) */
 export async function showMyContracts(req: Request, res: Response): Promise<void> {
   res.json({ contracts: await listMyContracts(req.user!, res.locals.query) });
+}
+
+/** GET /api/contracts/dashboard (employer or freelancer: numbers, steps, what needs me) */
+export async function showDashboard(req: Request, res: Response): Promise<void> {
+  res.json({ dashboard: await getDashboardSummary(req.user!) });
 }
 
 /** GET /api/contracts/:id (its employer or freelancer) */
@@ -44,4 +51,16 @@ export async function postDeliver(req: Request, res: Response): Promise<void> {
 /** POST /api/contracts/:id/approve (employer: approve the delivery and release the money) */
 export async function postApprove(req: Request, res: Response): Promise<void> {
   res.json({ contract: await approveContract(req.params.id as string, req.user!.id) });
+}
+
+/** POST /api/contracts/:id/cancel (either side before funding; after, the freelancer: refund) */
+export async function postCancel(req: Request, res: Response): Promise<void> {
+  res.json({ contract: await cancelContract(req.params.id as string, req.user!) });
+}
+
+/** POST /api/contracts/:id/dispute (either side, with a reason: an admin decides) */
+export async function postDispute(req: Request, res: Response): Promise<void> {
+  res
+    .status(201)
+    .json({ contract: await openDispute(req.params.id as string, req.user!, req.body) });
 }

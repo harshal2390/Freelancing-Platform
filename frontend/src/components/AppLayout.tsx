@@ -66,9 +66,9 @@ const NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ],
   ADMIN: [
     { label: 'Overview', icon: LayoutDashboardIcon, to: '/dashboard' },
-    { label: 'Disputes', icon: GavelIcon },
-    { label: 'Users', icon: UsersIcon },
-    { label: 'Contracts', icon: FileTextIcon },
+    { label: 'Disputes', icon: GavelIcon, to: '/admin/disputes' },
+    { label: 'Users', icon: UsersIcon, to: '/admin/users' },
+    { label: 'Contracts', icon: FileTextIcon, to: '/admin/contracts' },
   ],
 };
 

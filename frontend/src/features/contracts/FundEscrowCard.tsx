@@ -92,6 +92,9 @@ function PaymentForm({
     if (result.type === 'error') {
       toast.error(result.error.message); // e.g. a declined card: the form stays, try another
       setIsPaying(false);
+      // The contract may have been cancelled meanwhile (its session expired, D-021): refetching
+      // it shows that, and this form goes away.
+      void refreshPayment(contractId);
       return;
     }
     try {

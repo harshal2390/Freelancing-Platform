@@ -7,6 +7,7 @@ import { stripe } from '../lib/stripe';
 import { ApiError } from '../utils/ApiError';
 import type { ContractsQuery, DeliverInput, HireInput } from '../validators/contract.validator';
 import type { AuthUser } from './auth.service';
+import { isProfileComplete } from './bid.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -40,12 +41,27 @@ export const contractView = {
   omit: { checkoutSessionId: true },
   include: {
     ...withJobAndParties,
-    // The latest payout try (D-020): FAILED while the contract is DELIVERED = "Payout on hold".
+    // The latest try to move the money out (D-020, D-021): a payout to the freelancer, or a
+    // refund to the employer. Never both: only one of them can claim the contract.
+    // A FAILED payout = "Payout on hold"; a FAILED refund = "Refund on hold".
     payments: {
-      where: { type: 'TRANSFER' },
-      select: { status: true, amountCents: true, createdAt: true },
+      where: { type: { in: ['TRANSFER', 'REFUND'] } },
+      select: { type: true, status: true, amountCents: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: 1,
+    },
+    // The dispute, if any: both sides see it on the contract page (spec §3.9).
+    dispute: {
+      select: {
+        id: true,
+        openedById: true,
+        reason: true,
+        status: true,
+        outcome: true,
+        adminNote: true,
+        createdAt: true,
+        resolvedAt: true,
+      },
     },
   },
 } satisfies Prisma.ContractDefaultArgs;
@@ -53,8 +69,8 @@ export const contractView = {
 export type ContractView = Prisma.ContractGetPayload<typeof contractView>;
 
 /**
- * Every allowed contract status change (spec §3.5, D-020). Anything else is refused (409).
- * COMPLETED and CANCELLED are final. Slice 8 adds the cancel and dispute moves that use it.
+ * Every allowed contract status change (spec §3.5, D-020, D-021). Anything else is refused (409).
+ * COMPLETED and CANCELLED are final.
  */
 const ALLOWED_TRANSITIONS: Record<ContractStatus, ContractStatus[]> = {
   AWAITING_FUNDING: ['ACTIVE', 'CANCELLED'],
@@ -69,22 +85,54 @@ const ALLOWED_TRANSITIONS: Record<ContractStatus, ContractStatus[]> = {
  * The ONE way a contract's status changes. It checks the table above, then updates only if the
  * status is still `from` (a conditional update), so of two requests at the same moment only one
  * wins. Returns false when the contract wasn't `from` any more (someone else changed it first).
+ * `onlyIf` adds conditions to that update, e.g. `{ approvedAt: null }`: a cancel or a dispute
+ * only wins while the contract isn't approved (claim first, then pay: D-021).
  */
 export async function changeContractStatus(
   tx: Prisma.TransactionClient,
   contractId: string,
   from: ContractStatus,
   to: ContractStatus,
-  data: Omit<Prisma.ContractUpdateManyMutationInput, 'status'> = {},
+  data: Omit<Prisma.ContractUncheckedUpdateManyInput, 'status'> = {}, // "unchecked": ids too
+  onlyIf: Prisma.ContractWhereInput = {},
 ): Promise<boolean> {
   if (!ALLOWED_TRANSITIONS[from].includes(to)) {
     throw new ApiError(409, `A contract can't go from ${from} to ${to}`);
   }
   const { count } = await tx.contract.updateMany({
-    where: { id: contractId, status: from },
+    where: { ...onlyIf, id: contractId, status: from },
     data: { ...data, status: to },
   });
   return count > 0;
+}
+
+/**
+ * The ONE way a contract becomes CANCELLED (spec §3.8, D-021): the status, when and who (a party,
+ * or the admin who refunded), and its job, in the caller's transaction. Returns false when the
+ * contract changed first. The refund, if any, comes after (payout.service.ts).
+ */
+export async function markContractCancelled(
+  tx: Prisma.TransactionClient,
+  contract: { id: string; jobId: string },
+  from: ContractStatus,
+  cancelledById: string,
+  onlyIf: Prisma.ContractWhereInput = {},
+): Promise<boolean> {
+  const cancelled = await changeContractStatus(
+    tx,
+    contract.id,
+    from,
+    'CANCELLED',
+    { cancelledAt: new Date(), cancelledById },
+    onlyIf,
+  );
+  if (cancelled) {
+    await tx.job.updateMany({
+      where: { id: contract.jobId, status: 'IN_PROGRESS' },
+      data: { status: 'CANCELLED' },
+    });
+  }
+  return cancelled;
 }
 
 /** The freelancer's fee in cents, rounded to the nearest cent (spec §3.7). 60000 → 6000. */
@@ -252,11 +300,51 @@ export async function startContractCheckout(
   );
   if (!session.client_secret) throw new Error('Stripe returned a session without a client secret');
 
-  await prisma.contract.update({
-    where: { id: contract.id },
+  // Saved only while the contract still awaits funding. If a cancel won in the meantime, we
+  // never hand out this session's client secret, so nobody can pay it (D-021).
+  const { count } = await prisma.contract.updateMany({
+    where: { id: contract.id, status: 'AWAITING_FUNDING' },
     data: { checkoutSessionId: session.id },
   });
+  if (count === 0) {
+    throw new ApiError(409, 'Only a contract that is awaiting funding can be paid');
+  }
   return { clientSecret: session.client_secret };
+}
+
+/**
+ * Before an unfunded contract is cancelled (spec §3.8, D-021): makes sure its payment form can't
+ * be paid any more. An open Checkout Session is expired. If Stripe says it was paid a moment
+ * before, the contract is funded instead and the cancel is refused (409).
+ */
+export async function closeContractCheckout(checkoutSessionId: string): Promise<void> {
+  const retrieveSession = () =>
+    stripe.checkout.sessions.retrieve(checkoutSessionId, { expand: ['payment_intent'] });
+
+  let session = await retrieveSession();
+  if (session.status === 'open') {
+    try {
+      session = await stripe.checkout.sessions.expire(checkoutSessionId);
+    } catch (error) {
+      // Paid (or expired) between our read and the expire: read it again.
+      session = await retrieveSession();
+      if (session.status === 'open') throw error;
+    }
+  }
+  if (session.status !== 'complete') return; // expired: it can't be paid any more
+
+  if (session.payment_status === 'paid') {
+    await prisma.$transaction((tx) => fundContractFromSession(tx, session));
+    throw new ApiError(409, 'This contract was just paid, so it is funded now');
+  }
+  const intent = session.payment_intent;
+  if (intent && typeof intent !== 'string' && intent.status === 'processing') {
+    throw new ApiError(
+      409,
+      'A payment for this contract is still processing. Please check back later.',
+    );
+  }
+  // Complete, but its payment failed: nothing more can be paid with it.
 }
 
 /**
@@ -323,7 +411,7 @@ export async function fundContractFromSession(
     const known = await tx.payment.findUnique({ where: { stripeId: paymentIntentId } });
     if (!known) {
       console.error(
-        `Payment ${paymentIntentId} arrived for contract ${contract.id}, which isn't awaiting funding: refund it (Slice 8 automates this)`,
+        `Payment ${paymentIntentId} arrived for contract ${contract.id}, which isn't awaiting funding: refund it by hand in the Stripe Dashboard`,
       );
     }
     return false;
@@ -368,4 +456,149 @@ export async function deliverContract(
   );
   if (!delivered) throw notActive; // changed in the meantime (e.g. cancelled)
   return prisma.contract.findUniqueOrThrow({ where: { id: contract.id }, ...contractView });
+}
+
+/** Funded, and the money hasn't left yet (no payout or refund): it is held in escrow. */
+const HELD_STATUSES: ContractStatus[] = ['ACTIVE', 'DELIVERED', 'DISPUTED'];
+
+/** One row of the dashboard's "Needs your attention" list. */
+type AttentionKind = 'FUND' | 'DELIVER' | 'REVIEW' | 'DISPUTED' | 'PAYOUT_ON_HOLD';
+type AttentionItem = {
+  contractId: string;
+  jobTitle: string;
+  kind: AttentionKind;
+  date: Date | null; // FUND: hired · DELIVER: due · REVIEW: auto-release · DISPUTED: opened
+  amountCents: number; // what this row is about for this user (price, or price − fee)
+};
+
+export type DashboardSummary = {
+  stats: {
+    activeContracts: number; // ACTIVE + DELIVERED + DISPUTED
+    pendingBids: number; // freelancer: my bids waiting · employer: bids waiting on my open jobs
+    openJobs: number; // employer only (0 for a freelancer)
+    inEscrowCents: number; // freelancer: price − fee · employer: price
+    earnedCents: number; // freelancer: paid out to them · employer: paid out by them
+  };
+  checklist: Record<string, boolean>; // the getting-started steps, done or not (keys per role)
+  attention: AttentionItem[];
+  unreadMessages: number;
+};
+
+/**
+ * "Dashboard" (employer or freelancer): the numbers, the getting-started steps and what needs
+ * this user now, counted from the database in one call. Only the user's own data.
+ */
+export async function getDashboardSummary(user: AuthUser): Promise<DashboardSummary> {
+  const isEmployer = user.role === 'EMPLOYER';
+  const mine = isEmployer ? { employerId: user.id } : { freelancerId: user.id };
+  // For a freelancer, money is always price − fee (what they receive); for an employer, price.
+  const myShare = (contract: { priceCents: number; freelancerFeeCents: number }) =>
+    isEmployer ? contract.priceCents : contract.priceCents - contract.freelancerFeeCents;
+
+  const [open, contractCount, fundedCount, completedCount, paidOut, pendingBids, unreadMessages] =
+    await Promise.all([
+      // The contracts that can still need something: few per user, so one query with details.
+      prisma.contract.findMany({
+        where: { ...mine, status: { in: ['AWAITING_FUNDING', ...HELD_STATUSES] } },
+        select: {
+          id: true,
+          status: true,
+          priceCents: true,
+          freelancerFeeCents: true,
+          createdAt: true,
+          dueAt: true,
+          autoReleaseAt: true,
+          approvedAt: true,
+          job: { select: { title: true } },
+          dispute: { select: { createdAt: true } },
+          payments: {
+            where: { type: 'TRANSFER' },
+            select: { status: true },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+          },
+        },
+      }),
+      prisma.contract.count({ where: mine }),
+      prisma.contract.count({ where: { ...mine, fundedAt: { not: null } } }),
+      prisma.contract.count({ where: { ...mine, status: 'COMPLETED' } }),
+      prisma.payment.aggregate({
+        where: { type: 'TRANSFER', status: 'SUCCEEDED', contract: mine },
+        _sum: { amountCents: true },
+      }),
+      prisma.bid.count({
+        where: isEmployer
+          ? { status: 'PENDING', job: { employerId: user.id, status: 'OPEN' } }
+          : { status: 'PENDING', freelancerId: user.id },
+      }),
+      // Messages from the other person on my contracts that I haven't opened yet.
+      prisma.message.count({
+        where: { readAt: null, senderId: { not: user.id }, contract: mine },
+      }),
+    ]);
+
+  const held = open.filter((contract) => HELD_STATUSES.includes(contract.status));
+  const attention: AttentionItem[] = [];
+  for (const contract of open) {
+    const row = { contractId: contract.id, jobTitle: contract.job.title };
+    const amountCents = myShare(contract);
+    if (contract.status === 'DISPUTED') {
+      attention.push({
+        ...row,
+        kind: 'DISPUTED',
+        date: contract.dispute?.createdAt ?? null,
+        amountCents,
+      });
+    } else if (isEmployer && contract.status === 'AWAITING_FUNDING') {
+      attention.push({ ...row, kind: 'FUND', date: contract.createdAt, amountCents });
+    } else if (isEmployer && contract.status === 'DELIVERED' && !contract.approvedAt) {
+      attention.push({ ...row, kind: 'REVIEW', date: contract.autoReleaseAt, amountCents });
+    } else if (!isEmployer && contract.status === 'ACTIVE') {
+      attention.push({ ...row, kind: 'DELIVER', date: contract.dueAt, amountCents });
+    } else if (contract.approvedAt && contract.payments[0]?.status === 'FAILED') {
+      attention.push({ ...row, kind: 'PAYOUT_ON_HOLD', date: null, amountCents });
+    }
+  }
+  // Soonest date first; rows without a date (payout on hold) last.
+  attention.sort((a, b) => (a.date?.getTime() ?? Infinity) - (b.date?.getTime() ?? Infinity));
+
+  let checklist: Record<string, boolean>;
+  let openJobs = 0;
+  if (isEmployer) {
+    const [jobCount, openJobCount] = await Promise.all([
+      prisma.job.count({ where: { employerId: user.id } }),
+      prisma.job.count({ where: { employerId: user.id, status: 'OPEN' } }),
+    ]);
+    openJobs = openJobCount;
+    checklist = {
+      postJob: jobCount > 0,
+      hire: contractCount > 0,
+      fund: fundedCount > 0,
+      approve: completedCount > 0,
+    };
+  } else {
+    const [profile, bidCount] = await Promise.all([
+      prisma.freelancerProfile.findUnique({ where: { userId: user.id } }),
+      prisma.bid.count({ where: { freelancerId: user.id } }),
+    ]);
+    checklist = {
+      profile: !!profile && isProfileComplete(profile),
+      stripe: !!profile?.payoutsReady,
+      bid: bidCount > 0,
+      payout: (paidOut._sum.amountCents ?? 0) > 0,
+    };
+  }
+
+  return {
+    stats: {
+      activeContracts: held.length,
+      pendingBids,
+      openJobs,
+      inEscrowCents: held.reduce((sum, contract) => sum + myShare(contract), 0),
+      earnedCents: paidOut._sum.amountCents ?? 0,
+    },
+    checklist,
+    attention,
+    unreadMessages,
+  };
 }

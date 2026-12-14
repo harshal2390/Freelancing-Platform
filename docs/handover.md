@@ -1,12 +1,17 @@
-# Handover (updated: 2026-12-13)
+# Handover (updated: 2026-12-14)
 
 ## Where we are
 
-Slices 1 to 5 are **done, committed and pushed** on `feature` (Slice 5 = `30a4cd4`), and so is the escrow payment-form move (D-017, `17d2dd1`). The Slice 4–5 quiz is done (2026-12-12, gaps under "Known bugs"). **Plan change (2026-12-12, D-018):** no notifications at all, Socket.IO only for chat, and Slices 8 and 9 merged, so the MVP has 9 slices. **Slice 6 (chat) is built (2026-12-12, D-019):** Part A (the live chat on the contract page) and Part B (the Messages page with unread counts) work and passed Claude's checks, including two browser runs (the second with both users side by side, 50 of 51 checks passed). **Slice 7 (deliver → approve → payout + auto-release) is built (2026-12-13, D-020)** and passed Claude's checks: 235 backend tests, builds, and a live run with real Stripe test transfers in the browser (approve → paid, payout on hold → retried → paid, auto-release). Next: Harshal's Slice 7 checklist, then commits when he asks (Slice 6 and Slice 7 are both uncommitted). Harshal's Slice 6 quiz runs in its own session (`/slice-quiz`).
+Slices 1 to 7 are **done, committed and pushed** on `feature`. Slice 8 is **built and tested by Claude, not committed yet**. The MVP has 9 slices (D-018).
+
+- Slice 6 (real-time chat + the Messages inbox, D-019) = `5014023`. The same change also arrived as `76df3d6`; the merge `78e6bbe` joined the two.
+- Slice 7 (deliver → approve → payout + auto-release, D-020) = `f11a161`. Harshal ran his own deliver → approve → paid on 2026-12-13.
+- **Slice 8** (cancel + refunds + disputes + admin panel, D-021) was built in one go on 2026-12-14 and tested end to end by Claude: 324 Jest tests, a live API run with real Stripe test money (187 checks) and a browser run. **Next:** Harshal tests it ("How I test Slice 8") and commits.
+- **Still open:** the quiz on Slices 6, 7 and 8. Harshal takes it later, in another chat.
 
 ## Done
 
-- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-020 → `docs/decisions.md`.
+- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-021 → `docs/decisions.md`.
 - **Slice 1 (done, tested by Harshal, 2026-12-09):**
   - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
   - Frontend: Vite + React 19 + Tailwind 4, `/api` proxy to the backend. (The status page was removed in Slice 2; `GET /api/health` stays.)
@@ -21,21 +26,19 @@ Slices 1 to 5 are **done, committed and pushed** on `feature` (Slice 5 = `30a4cd
 - **Slice 5 (done, committed as `30a4cd4`, 2026-12-11):** hire → contract → fund escrow with the Stripe Payment Element (D-016). Backend 123 tests, a live end-to-end run with real Stripe test payments, and a browser run (the happy path by Harshal, the other paths by Claude). Details under "Next up".
 - **After Slice 5 (2026-12-11, committed as `17d2dd1`):** the Fund escrow card and Stripe's payment form moved into `features/contracts/FundEscrowCard.tsx`, with flow comments (D-017). No behaviour change.
 - **Slice 4–5 quiz (2026-12-12):** done. The gaps are under "Known bugs".
-- **Plan change (2026-12-12, D-018):** no notifications (no bell, no `Notification` table); Socket.IO is only for chat (Slice 6); Slices 8 and 9 merged, so the old Slice 10 is now Slice 9. Updated: spec, flow, design, decisions, CLAUDE.md (stack line) and this file. Not committed yet.
+- **Plan change (2026-12-12, D-018):** no notifications (no bell, no `Notification` table); Socket.IO is only for chat (Slice 6); Slices 8 and 9 merged, so the old Slice 10 is now Slice 9. Updated: spec, flow, design, decisions, CLAUDE.md (stack line) and this file. Committed with Slice 6.
+- **Slice 6 (done, committed as `5014023`, 2026-12-13):** real-time chat on the contract page and the Messages inbox with unread counts (D-019). Details under "Next up".
+- **Slice 7 (done, committed as `f11a161`, 2026-12-13):** deliver → approve → payout, auto-release, payouts list (D-020). Details under "Next up".
+- **Slice 8 (built 2026-12-14, not committed):** cancel + refunds, disputes, the admin panel (D-021). Details under "Next up".
 - Design plan for all pages → `docs/design.md`.
 
 ## In progress (exact next step)
 
-**Slice 7 is built (2026-12-13, D-020).** Harshal's picks: transfers from the platform's available balance, no `source_transaction` (1B); Stripe first with the idempotency key, then one DB transaction with a conditional update (2A); `node-cron` for the check (3B); the payouts list now (4A); the `account.updated` webhook re-reads the account (5B). Details in the Slice 7 section below.
+**Slice 8 is built and tested by Claude (2026-12-14); waiting for Harshal's own test and the commit.** Follow "How I test Slice 8" in the Slice 8 section, then commit the code and the docs together. After that: the quiz, then Slice 9.
 
-1. **Harshal's Slice 7 checklist:** "How I test Slice 7" in the Slice 7 section. Tell Claude what you see.
-2. **Commits, when Harshal asks.** Slice 6 and Slice 7 are both uncommitted. Suggested order: Slice 6 first (its files plus D-018/D-019 docs), then Slice 7. The docs (spec, decisions, flow, design, README, this file) hold both slices, so either commit them together with Slice 7, or stage the Slice 6 lines first in VS Code's Source Control.
-3. **Claude's test data (your choice):** 3 contracts "[Claude test] C1/C2/C3" (Ravi ↔ Asha, all COMPLETED with real test transfers of $270, $720, $900). Keep them as demo data, or ask Claude to delete the DB rows (the Stripe test transfers stay in Stripe either way).
-
-**Slice 6 is built (2026-12-12): Part A (live chat on the contract page) and Part B (the Messages page).** Harshal's picks (D-019): install `socket.io` + `socket.io-client` 4.8 (1), send and read over the normal API with the socket only as a "doorbell" (2A), the Messages inbox with unread counts (3A), the login check when the socket connects (4A). Harshal tried Part A and said go for Part B. Details in the Slice 6 section below.
-
-- **Long-word bug:** Harshal chose not to fix it now (2026-12-13). It stays open under "Found out" in the Slice 6 section.
-- **Harshal's Slice 6 checklist:** "How I test Slice 6" in the Slice 6 section.
+- **4 small UI points** from the Slice 8 browser run are not fixed (wording and labels, listed under "Found out" in the Slice 8 section). Harshal decides: fix them as a separate small task, or leave them.
+- **Quiz on Slices 6, 7 and 8:** later, in another chat. The `/slice-quiz` skill folder (`.claude/skills/slice-quiz/`) isn't in the project any more (checked 2026-12-14; it was never committed). In a new chat, ask "quiz me on Slices 6, 7 and 8" (the learning gaps under "Known bugs" are the starting point), or ask Claude to create the skill again.
+- **Long-word chat bug:** Harshal chose not to fix it now (2026-12-13). It stays open under "Found out" in the Slice 6 section.
 - Not recorded as done yet: re-check the webhook in your own terminals. Start the listener with the **quoted** command from the README (stop an old one with Ctrl+C first), then fund "[Browser test] Two bids: hire one, the other is not selected" as `employer@` (left Awaiting funding on purpose). The listener must show `checkout.session.completed` → `[200]`.
 
 Slice rules: freeze the scope after "go", update spec/decisions before code, and finish with Harshal's checklist and a commit.
@@ -208,7 +211,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - `stripe listen` sends events in the account's default API version (`2025-02-24.acacia`), while our Stripe library uses `2026-11-18.endive`. That's fine today: the webhook reads only fields that are the same in both (`payment_status`, `client_reference_id`, `payment_intent`, `amount_total`, `currency`). `stripe listen --latest` would send the newest version. For a live webhook endpoint, pick the same API version as the library.
   - Paying without a browser: the E2E script pays sessions the same way the Stripe CLI's own `trigger checkout.session.completed` recipe does (a `tok_visa` card on Stripe's test-only confirm endpoint). That endpoint wants the payer email on the payment method, so the script copies it from the session. This is only for tests: the app's code never does this.
 
-### Slice 6: Real-time chat (Socket.IO, chat only, D-018, D-019): built, not committed
+### Slice 6: Real-time chat (Socket.IO, chat only, D-018, D-019) ✅ done (`5014023`)
 
 - **Goal:**
   - Text-only live chat inside a contract, between its employer and its freelancer, from the moment of hire (spec §3.10). Kept forever, closed to everyone else, read-only after COMPLETED or CANCELLED.
@@ -235,7 +238,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - In Claude's browser tool, clicking a header button sometimes jumps the page to the top. That's the tool: a normal load of `/contracts/:id#chat` scrolls to the chat.
   - **Bug (open, found in browser run 2; Harshal chose not to fix it for now, 2026-12-13):** a word longer than the chat is wide (for example a long link) doesn't wrap. The chat card and the page grow sideways (seen: 3966px, on both sides). Cause: the page grid sizes its column to the longest unbreakable piece, and `wrap-break-word` (`overflow-wrap: break-word`) doesn't count breaks inside a word for that size. Fix: `wrap-anywhere` instead of `wrap-break-word` on the bubble in `ChatPanel.tsx` (one word; Tailwind 4.3.5 has it). The inbox is fine: its preview is cut off with "…".
 - **Not built (later polish):** `design.md` says the contract page splits into Chat / Details tabs on mobile. Today the chat is a card under the details on every screen size.
-- **How I test Slice 6 (the checklist, now):**
+- **How I test Slice 6:**
   - Run `npm run dev` in `backend/` and in `frontend/`. Use two different browsers, or one normal and one private window: tabs of the same browser share one login.
   - Window 1: `employer@`. Window 2: `freelancer@` (Asha). Both open "[E2E] Webhook check 1" (Contracts → Active tab).
   - Send from one window: it shows in the other within a second, without F5. Enter sends, Shift+Enter adds a new line. Your messages are on the right in green, theirs on the left. After F5 the history is still there.
@@ -246,7 +249,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - Log in as `admin@`: there is no Messages link, and typing `/messages` opens the dashboard.
   - Optional, read-only: in Prisma Studio set that contract's status to CANCELLED, press F5: the send box is replaced by "This contract is cancelled, so the chat is read-only.", and its inbox row says "· Cancelled". Set it back to ACTIVE afterwards.
 
-### Slice 7: Deliver → approve → payout + auto-release (D-020): built, not committed
+### Slice 7: Deliver → approve → payout + auto-release (D-020) ✅ done (`f11a161`)
 
 - **Built (2026-12-13):**
   - Backend: `ALLOWED_TRANSITIONS` + `changeContractStatus` and `deliverContract` in `contract.service.ts`; new `payout.service.ts` (`approveContract`, `releaseContractPayment`, `runReleaseCheck`, `listMyPayouts`); routes `POST /contracts/:id/deliver`, `POST /contracts/:id/approve`, `GET /stripe/payouts`; `node-cron` in `server.ts`; the webhook re-reads the account (5B); env `AUTO_RELEASE_MINUTES` (10080) and `RELEASE_CHECK_CRON` (`* * * * *`); migration `20261213063952_payouts` (5 contract columns, `payments.stripe_id` nullable).
@@ -260,6 +263,9 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - Found and fixed during the run: a 2001-letter word made the delivery box grow wider than the dialog (now `max-w-full wrap-anywhere`, max height with scroll).
   - Not checked live: the `account.updated` re-read (needs `stripe listen`; covered by tests). Ravi's test login stays in the `employer.localhost:5173` origin (the tab closed before it was cleared; it expires in 1 day).
 - **Tradeoffs to know:** test money must be in the **available** balance (pay with `…0077`); every failed retry adds a `FAILED` row (one per minute while it fails); the check runs only while the backend runs.
+- **Found out (2026-12-13):**
+  - **Claude's test backend kept running after the live run.** Stopping its background shell didn't stop the `node` process under it, so the backend with `AUTO_RELEASE_MINUTES=4` stayed on port 4000. Harshal's own test that day went through it, so its auto-release time was 4 minutes after delivery. It was approved after 1 minute and paid normally. Claude stopped that process the same day. Your own `npm run dev` uses 7 days (the default, `AUTO_RELEASE_MINUTES` isn't in `.env`).
+  - Harshal looked at auto-release on the contract's due date instead, and kept delivery + 7 days (D-020).
 - **How I test Slice 7 (Harshal):**
   1. In `backend/.env` set `AUTO_RELEASE_MINUTES=2` and restart the backend.
   2. As `employer@`, hire a bid and fund it. Pay with `4000 0000 0000 0077` so the money is available at once.
@@ -270,21 +276,79 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   7. Optional: approve a contract bigger than your available balance → "Payout on hold"; then fund another with `…0077` and watch it get paid within a minute.
   8. Set `AUTO_RELEASE_MINUTES` back to 10080 (or remove it).
 
-### Slice 8: Cancellation + disputes + admin panel (the old Slices 8 and 9, merged by D-018)
+### Slice 8: Cancellation + refunds + disputes + admin panel (the old Slices 8 and 9, merged by D-018; D-021) ✅ built, not committed
 
 - **Goal:**
-  - Cancel: either side while AWAITING_FUNDING (no money). The freelancer while ACTIVE or DELIVERED (full refund).
-  - Either side opens a dispute (reason) → DISPUTED, and auto-release stops.
-  - The admin panel: overview (counts), a dispute queue where the admin chooses **Release** or **Refund** with a note, lists of users, jobs and contracts (with their payments), suspend and unsuspend a user, and reading the chat of a disputed contract.
-- **Files likely touched:** schema (`Dispute`), `contract.service.ts` (cancel), `payment.service.ts` (refund), `dispute.*` (open + admin decide), `admin.*` (lists, suspend), `message.service.ts` (the admin reads a disputed chat), frontend `ContractDetailPage` (Cancel / Open dispute), `features/admin/*` pages (overview, disputes, users, contracts), `AppLayout` (admin links).
-- **How I test:**
-  - Cancelling an unfunded contract makes no Stripe call, and the job becomes CANCELLED. The freelancer cancels a funded contract → the refund appears in Stripe once only. The employer can't cancel a funded contract → 403.
-  - Open a dispute → no auto-release, even with the short dev delay.
-  - The admin releases → transfer, COMPLETED. The admin refunds → refund, CANCELLED. A non-admin calling decide → 403. Deciding twice → 409.
-  - A non-admin → 403 on every admin route.
-  - Suspend a user → they can't log in, their open tab is logged out on the next request, and their live chat connection is closed. Unsuspend → login works.
-  - The admin can read a disputed contract's chat, but not a non-disputed one.
-- If it's too big to test in one sitting, split it again (D-007): cancel + disputes first, then the admin lists + suspend.
+  - Cancel: either side while AWAITING_FUNDING (no money moves). The freelancer while ACTIVE or DELIVERED (a full refund to the employer's card). An employer who wants out of a funded contract opens a dispute.
+  - Either side opens a dispute (a reason) → DISPUTED, and the auto-release stops. The admin decides **Release** (the freelancer gets price − fee) or **Refund** (the employer gets the full price), with an optional note.
+  - The admin panel: an overview with real numbers, the dispute queue and case page (with the chat, read-only), users (search, role filter, suspend and unsuspend) and contracts (status filter, every payment with its Stripe id).
+- **Decided (D-021, Harshal: "go with all recommended and build all in one go"):** 1A claim first, then pay · 2A expire the open Checkout Session before an unfunded cancel · 3A keep Stripe's refund status (the minute check re-reads pending refunds and retries refused ones) · built in one go · 5A the admin lists are users + contracts only.
+- **API:**
+  - `POST /api/contracts/:id/cancel` and `POST /api/contracts/:id/dispute` `{ reason }` (20–1000 characters, trimmed).
+  - Admin only (everyone else 403, no login 401): `GET /api/admin/overview`, `GET /api/admin/disputes?status=`, `GET /api/admin/disputes/:id`, `POST /api/admin/disputes/:id/decide` `{ outcome: "RELEASE" | "REFUND", note? }`, `GET /api/admin/users?search=&role=&page=`, `POST /api/admin/users/:id/suspend`, `POST /api/admin/users/:id/unsuspend`, `GET /api/admin/contracts?status=&page=`.
+  - `GET /api/messages?contractId=` also answers the admin while that contract is DISPUTED (404 otherwise). Sending, the inbox and marking read stay for the two sides (admin 403).
+  - A suspended user's token now gets **401** (was 403), so an open tab logs out. Login answers 403 "This account is suspended".
+- **Files:**
+  - Backend:
+    - `prisma/schema.prisma` + migration `20261214071431_cancellations_and_disputes` (`contracts.cancelled_at` and `cancelled_by_id`, the `disputes` table, `REFUND` payment rows).
+    - `contract.service.ts` (`changeContractStatus` with `onlyIf`, `markContractCancelled`, `closeContractCheckout`, a conditional save in `startContractCheckout`, the dispute and the latest money-out try in `contractView`) and `contract.validator / controller / routes` (cancel, dispute).
+    - `payout.service.ts`, rewritten "claim first": `cancelContract`, `refundContractPayment`, `runRefundCheck`; `releaseContractPayment` also pays a dispute decided RELEASE; the check claims due auto-releases before it pays.
+    - New: `dispute.service.ts`, `admin.service.ts`, `admin.controller.ts`, `admin.routes.ts`, `admin.validator.ts`.
+    - `message.service / controller / routes` (the admin reads a disputed chat), `auth.middleware.ts` (401 when suspended), `lib/socket.ts` (`disconnectUser`), `routes/index.ts`, `server.ts` (one cron runs the payout check, then the refund check).
+    - Tests: new `cancel.test.ts` (32), `dispute.test.ts` (32) and `admin.test.ts` (18), plus changes in the `auth`, `contract`, `message` and `payout` tests.
+  - Frontend:
+    - `contractsApi.ts`; `ContractDetailPage.tsx` ("Something wrong?" actions, the Cancel and Open dispute dialogs, the Dispute card, the Cancelled card, new next-step texts); `ContractListPage.tsx` (Disputed in the Active tab, refund notes in Cancelled); `FundEscrowCard.tsx` (a failed payment confirm refetches the contract: it may have been cancelled meanwhile).
+    - New `features/admin/`: `adminApi.ts`, `AdminOverviewPage.tsx`, `AdminDisputesPage.tsx`, `AdminDisputePage.tsx`, `AdminUsersPage.tsx`, `AdminContractsPage.tsx`.
+    - `app/api.ts` (`Admin` tag; a 401 logs out with a toast that says why), `router.tsx`, `AppLayout.tsx` (the admin sidebar), `DashboardPage.tsx` (the admin gets the overview), `LandingPage.tsx` (the dispute and cancel texts match the spec).
+- **Checked by Claude (2026-12-14):**
+  - Backend: 324 tests pass (12 suites), typecheck and build. Frontend: build, lint (old warnings only) and Prettier.
+  - **Live API run, 187 checks, all passed.** Claude's own backend with `AUTO_RELEASE_MINUTES=3`, real Stripe test money, no `stripe listen` (a script in Claude's temp folder, not in the repo):
+    - Cancel before funding: outsiders 404, admin 403, no login 401. Cancel → CANCELLED, the job CANCELLED, no payment. Afterwards cancel, fund, dispute and deliver → 409, and the chat is read-only.
+    - A cancel while the payment form is open: Stripe's session is expired, and paying it is refused ("This Checkout Session is no longer active"). Paid a moment **before** the cancel: 409 "This contract was just paid, so it is funded now", and the contract is ACTIVE with its one charge. Fund and cancel at the same moment (3 times): the cancel won each time, and no payment form was sent.
+    - Cancel after funding: the full price is refunded in Stripe and its `re_` id is saved. A double cancel → 200 + 409, one refund. Cancel and approve at the same moment (both orders): the money moved once each time (one refund or one transfer). An approved contract whose payout was refused can't be cancelled or disputed (409 "…its payment is on its way"); the minute check paid it. Completed → cancel and dispute 409.
+    - A pending refund (Stripe's test token `tok_pendingRefund`): saved PENDING, then SUCCEEDED by the minute check. A refused refund: FAILED ("Refund on hold"), retried with the next key a minute later → SUCCEEDED, one refund in Stripe.
+    - Disputes: before funding 409, outsiders 404, admin 403. A reason too short (also after trimming), too long or missing → 400. While disputed, a second dispute, deliver, approve, cancel and fund → 409. Both sides can still chat, and the admin can read it (sending, the inbox and marking read → 403). A dispute on a DELIVERED contract stopped its auto-release (still DISPUTED 75 seconds after its time).
+    - Decisions: Release → COMPLETED + transfer. Refund → CANCELLED by the admin + refund, and the admin's chat view closes (404). Deciding twice, or two decisions at the same moment → 409, and the money moved once. A Release whose transfer was refused stays DISPUTED with a FAILED row until the check pays it.
+    - Users: list, search (any case, name or email), role filter, no password hash, bad filters 400. Suspend → the live chat connection closes, the token gets 401, login 403, a new socket is refused. Suspending an admin → 409. Unsuspend → login works again.
+    - Contracts and overview: the status filter, payments with `pi_` / `tr_` / `re_` ids, and the overview's money matches the payments table.
+    - Books: every test contract adds up (cancelled + funded: refund = price; completed: transfer + fee = price; never funded: nothing moved).
+  - **Browser run** (Claude in Chrome; Ravi, Asha, the admin and Leo logged in side by side), all as designed:
+    - Ravi opened Stripe's form, then cancelled ("Keep the contract" first, then confirm) → Cancelled, "It was never funded, so no money moved", the chat read-only. Stripe shows that session as `expired`, with no payment.
+    - Funded: Ravi sees only "Open dispute". Asha's Cancel dialog shows the refund → toast "…$140 is on its way back to Kumar Digital" → "Refunded $140". On Ravi's old page, Open dispute → toast "Only an active or delivered contract can be disputed", and the page refreshed itself.
+    - A pending refund showed "Refund on its way…", then "Refunded $160" after the minute check.
+    - Disputes: a reason under 20 characters → a red error and the counter. A valid one → the Disputed badge and the Dispute card. A reason with `<b>…</b>` and a line break shows as plain text everywhere.
+    - Admin: the overview numbers, the queue (oldest first), the case page (read-only chat, Decide disabled until a choice, a confirm dialog with Back). Release $180 → Asha sees Completed and "Paid out $180". Refund $180 → Ravi sees "Refunded $180: Cancelled by an admin after a dispute".
+    - Users: search, the role filter and its empty state, Suspend (Back first, then confirm) → Leo's next click logged him out with "This account is suspended", and his login showed the same. Unsuspend → Leo logged in and landed on the page he wanted. Leo opening `/admin/users` → `/dashboard`.
+    - Contracts: the status filter and its empty state, refused tries shown as "Failed, refused try, no Stripe id", dispute links open the case, 2 pages.
+- **Found out (2026-12-14):**
+  - **4 small UI points, not fixed** (Harshal decides):
+    1. The admin case header says "$X in escrow" even after the money left (paid out or refunded).
+    2. A contract completed through a dispute shows the tracker's "Delivered" step as done, even when it was never delivered.
+    3. A cancelled contract that was never funded still shows "Due: 5 days after funding".
+    4. The employer's Contracts list (Cancelled tab) says "Refunded to the employer". "Refunded to you" would read better.
+  - **Limitations we accept for the MVP:**
+    - A refund that Stripe first reports as succeeded and that fails later (`refund.failed`; Stripe's test token `tok_refundFail`) isn't noticed: the check only re-reads PENDING refunds. A refund webhook would catch it (D-021, "revisit if live mode").
+    - Don't refund a charge by hand in the Stripe Dashboard. Our refund for that contract would then be refused every minute, with a FAILED row each time. (Read from the code, not tried live.)
+    - If a cancel wins against a "Fund escrow" click at the same moment, the Checkout Session made meanwhile stays open at Stripe for 24 hours. Nobody can pay it, because its secret was never sent. (Idea: expire it in that branch too.)
+  - Testing refused payouts and refunds without breaking anything: the script made Stripe refuse the first try on purpose (an unrelated request sent first with the same idempotency key → 400). Those test customers were deleted afterwards.
+- **How I test Slice 8 (Harshal):**
+  1. Optional, to watch a dispute stop the auto-release: set `AUTO_RELEASE_MINUTES=3` in `backend/.env` and restart the backend. Run both apps and `stripe listen` (README).
+  2. **Cancel before funding:** as `employer@`, hire a bid on a new job → the contract is Awaiting funding → "Something wrong?" → Cancel contract → "Keep the contract" changes nothing → Cancel again and confirm → Cancelled, "no money moved". The job is Cancelled and the chat is read-only.
+  3. **Cancel while the payment form is open:** on a second contract, `employer@` clicks Fund escrow and leaves the form open. In a private window, `freelancer@` cancels it. Back in the first window, pay with `4242 4242 4242 4242` → an error toast, and the page switches to Cancelled. Stripe's Dashboard has no new payment.
+  4. **The freelancer cancels a funded contract:** fund a third contract with `4000 0000 0000 0077` (the money is available at once). As `employer@` there is no Cancel button, only "Open dispute". As `freelancer@`: Cancel → the dialog shows the refund → "Refunded $X". In Stripe's Dashboard → Payments, that payment shows "Refunded".
+  5. **Dispute:** fund a fourth contract with `…0077` and deliver it as `freelancer@`. Within the auto-release time, as `employer@` → Open dispute → a reason under 20 characters shows an error; a real reason → Disputed (red badge, Active tab). Wait past the auto-release time: still Disputed.
+  6. **Admin:** log in as `admin@` → the Overview numbers → Disputes → Review and decide → read the chat → Release (or Refund) + a note → confirm → toast. The two sides see Completed + "Paid out" (or Cancelled + "Refunded").
+  7. **Suspend:** in a private window, log in as `freelancer2@` (Leo). As `admin@`: Users → search "leo" → Suspend → confirm. In Leo's window click any link → logged out with "This account is suspended"; logging in again shows the same. Unsuspend → Leo can log in.
+  8. **Contracts:** filter by status; every row shows its payments with Stripe ids.
+  9. Afterwards remove `AUTO_RELEASE_MINUTES` from `.env` (back to 7 days) and restart the backend.
+
+#### Dashboard update (2026-12-14, after Slice 8, Harshal picked option B; not committed)
+
+- **Why:** the freelancer and employer dashboards were the Slice 2 placeholder (always 0, a checklist with "Slice 3/4/5" badges, an empty activity card).
+- **Built:** `GET /api/contracts/dashboard` (employer or freelancer; admin 403). No new backend file: the route sits in `contract.routes.ts` (before `/:id`), `showDashboard` in `contract.controller.ts`, `getDashboardSummary` in `contract.service.ts` (counts with Prisma `count` / `aggregate` + one query for the open contracts), `isProfileComplete` exported from `bid.service.ts` (the same rule as bidding). Frontend: `getDashboard` in `contractsApi.ts` (refetched by the Contract, Bid, Job, Payout, Conversation and Me tags) and a rewritten `DashboardPage.tsx`.
+- **Shows:** 4 linked stat cards (freelancer: active contracts, pending bids, in escrow for you = price − fee, total earned · employer: open jobs, new bids on open jobs, active contracts, in escrow = price); the checklist ticked from real data; "Needs your attention" (employer: fund, review with the auto-release time · freelancer: deliver with the due date, overdue in red · both: disputes, payouts on hold, unread messages).
+- **Checked by Claude:** 5 new Jest tests (329 total), both builds, lint, Prettier. Live API against the real DB for Ravi, Asha and Leo: active count and escrow match the database; admin 403, no login 401. Chrome: Ravi (all 4 steps done, $1,130 in escrow, Fund + Review rows, 2 unread) and Leo (1 of 4 steps, all zeros, "You're all caught up").
+- **How I test:** open the dashboard as `employer@` and `freelancer@`: the numbers match the Contracts, My bids and Payouts pages. Deliver or approve something in another window: the dashboard updates without F5. `freelancer2@`: profile done, Stripe not done.
 
 ### Slice 9: Playwright end-to-end test + books check + polish (was Slice 10, D-018)
 
@@ -332,17 +396,17 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 - The frontend JS bundle is about 860 kB (2026-12-11, after the Stripe libraries; Vite warns above 500 kB). Later: lazy-load routes so the landing page loads less code.
 - `FieldError` (the red text under an input) is copied in 3 pages: `JobFormPage`, `ProfilePage`, `JobDetailPage`. It could move to `components/shared.tsx` in a separate refactor.
 - The job page's right column is no longer sticky: with the bid form it can be taller than the screen, and a sticky column would hide the "Send bid" button.
-- The landing page FAQ "Can a project be cancelled?" still says one side requests and the other accepts. Spec v2 has no cancellation requests (only the freelancer cancels a funded contract). Fix it with Slice 8.
-- The Contracts tabs don't show DELIVERED or DISPUTED contracts yet. Slices 7 and 8 decide where they go.
-- The dashboard checklist still labels admin tools "Slice 9" (`DashboardPage.tsx`). Since D-018 that's Slice 8. That slice replaces the item anyway.
-- A payment that arrives for a contract that is no longer awaiting funding is only **logged** ("refund it") in the backend terminal. Slice 8 automates refunds (D-016). It should not happen: there is only one payable session per contract.
+- **Closed in Slice 8 (2026-12-14):** the landing page's "Can a project be cancelled?" and dispute texts now match the spec (no cancel requests, no split). The Contracts page's Active tab shows DISPUTED contracts (red badge) next to DELIVERED ones. The admin's dashboard is the real overview (the old "Slice 9" checklist item is gone).
+- A payment that arrives for a contract that is no longer awaiting funding is only **logged** ("refund it") in the backend terminal. Since Slice 8 it should never happen: a cancel first expires the open Checkout Session, and a payment made a moment before the cancel wins (the contract is funded and the cancel answers 409) (D-021, pick 2A). The log line stays as a safety net.
 - **Test data from Claude's E2E run (2026-12-11):** 3 jobs named "[E2E] Slice 5 job A/B/C" by `employer3@`, with bids from `freelancer@` and `freelancer3@`. Contracts A ($450), B ($300.50) and C ($200, paid in Claude's browser check after the D-017 move) are ACTIVE and paid in the Stripe sandbox. Only OPEN jobs can be deleted in the app, so to remove them use Prisma Studio: payments first, then contracts, then the jobs (their bids go with them).
 - **Test data from Claude's webhook check and browser test (2026-12-11), all by `employer@` with `freelancer@` (Asha) hired:** "[E2E] Webhook check 1" and "2" ($250 each) and "[Browser test] Escrow checkout page for a SaaS app" ($480) are ACTIVE and paid. "[Browser test] Two bids: hire one, the other is not selected" ($290) is AWAITING_FUNDING on purpose (step 2 of "In progress"); `freelancer3@`'s bid on it is Not selected. Remove them the same way.
+- **Test data from Claude's Slice 7 live run (2026-12-13):** 3 contracts "[Claude test] C1/C2/C3" (Ravi ↔ Asha), all COMPLETED with real test transfers of $270, $720 and $900. Keep them as demo data, or ask Claude to delete the DB rows (the Stripe test transfers stay in Stripe either way).
+- **Test data from Claude's Slice 8 run (2026-12-14):** 23 contracts "[Claude test] S8 …" (Ravi ↔ Asha; 5 of them "S8 UI …" from the browser run), all closed: 18 CANCELLED (12 refunded with real test refunds, 6 never funded) and 5 COMPLETED (real test transfers). 6 disputes, all decided, and 5 chat lines. No money from them is left in escrow. Leo (`freelancer2@`) was suspended and unsuspended (active again). Keep them as demo data, or ask Claude to delete the DB rows (the Stripe test objects stay in Stripe).
 - **The startup log can lie (found 2026-12-11, not fixed yet):** `server.ts` prints "Server listening…" inside the `listen` callback, but Express 5 also calls that callback when listening **fails**, with the error (checked in Express 5.3.0's code and by a test). On a busy port, for example a second `npm run dev`, it prints "listening" and then exits quietly with code 0. Fix: in the callback, if there is an error, print it and exit with code 1. A separate small bug fix (waits for Harshal's go).
 - **Small UX points from the browser test (2026-12-11), not fixed:**
   - The Contracts page always opens on "Awaiting funding", even when that tab is empty and there are Active contracts. Idea: open the first tab that has contracts, or show a count on each tab.
   - On the employer's own job page and its bids page, the sidebar highlights "Browse jobs", not "My jobs" (both URLs start with `/jobs/`).
-  - The dashboard stat cards still show 0. That's planned ("Real numbers arrive with later slices", `design.md`).
+  - **Closed (2026-12-14, after Slice 8):** the dashboard shows real numbers (see "Dashboard update" under Slice 8).
 - **Small points from the Slice 6 browser run 2 (2026-12-12), not fixed:**
   - If you scroll up to read old messages and a new one arrives, the list jumps to the bottom (the chat scrolls down on every new message). Idea: only scroll when you're already near the bottom.
   - A message from an earlier year shows its time without the year ("3 Jun, 09:05"), and chats are kept forever.
@@ -363,6 +427,6 @@ See README "Getting started". Short version: create the DB `freelancehub` in pgA
 ## Branch / last commit
 
 - Branch: `feature`. All slices are committed here (one or more commits per slice, no per-slice branches). `main` is untouched.
-- Last commit: `17d2dd1 refactored the code` (the D-017 move + docs). Before it: `30a4cd4` (Slice 5).
-- GitHub: `origin/feature` is at `17d2dd1` (pushed).
-- Not committed yet: the docs update (the Slice 4–5 quiz notes and the plan change, D-018), Slice 6 (Parts A and B: code, migration, D-019) and Slice 7 (code, migration, `node-cron`, D-020).
+- Last commit: `f11a161 complete setup of payout` (Slice 7). Before it: `78e6bbe` (a merge), `5014023` and `76df3d6` (Slice 6: the same change twice, joined by the merge), `17d2dd1` (the D-017 move), `30a4cd4` (Slice 5).
+- GitHub: `origin/feature` is at `f11a161` (pushed, checked 2026-12-14).
+- Not committed yet: **Slice 8** (all its code, the migration and the tests) and the docs (spec, D-021, flow, design, README and this file), plus the earlier docs update of 2026-12-14 (Slices 6–7 marked done, D-020's due-date note). Commit them together after Harshal's test.

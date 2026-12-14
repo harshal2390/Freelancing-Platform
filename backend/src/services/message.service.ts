@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { emitToUsers } from '../lib/socket';
 import { ApiError } from '../utils/ApiError';
 import type { ContractChatQuery, SendMessageInput } from '../validators/message.validator';
+import type { AuthUser } from './auth.service';
 import { contractView, type ContractView } from './contract.service';
 
 /** One row of the Messages page: the contract, its last message and your unread count. */
@@ -26,9 +27,20 @@ async function findChatContract(contractId: string, userId: string) {
   return contract;
 }
 
-/** One contract's chat, oldest first. Every message: a contract's chat is small (D-019). */
-export async function listContractMessages(contractId: string, userId: string): Promise<Message[]> {
-  await findChatContract(contractId, userId);
+/**
+ * One contract's chat, oldest first. Every message: a contract's chat is small (D-019).
+ * An admin may read it only while the contract is DISPUTED, to decide (spec §3.10, D-021).
+ */
+export async function listContractMessages(contractId: string, user: AuthUser): Promise<Message[]> {
+  if (user.role === 'ADMIN') {
+    const contract = await prisma.contract.findUnique({
+      where: { id: contractId },
+      select: { status: true },
+    });
+    if (contract?.status !== 'DISPUTED') throw new ApiError(404, 'Contract not found');
+  } else {
+    await findChatContract(contractId, user.id);
+  }
   return prisma.message.findMany({ where: { contractId }, orderBy: { createdAt: 'asc' } });
 }
 
