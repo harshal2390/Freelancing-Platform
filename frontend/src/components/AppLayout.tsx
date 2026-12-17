@@ -38,7 +38,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { useGetMeQuery, type User, type UserRole } from '@/features/auth/authApi';
 import { loggedOut } from '@/features/auth/authSlice';
 import { socket } from '@/lib/socket';
-import { cn, getCloudinaryThumbnail } from '@/lib/utils';
+import { cn, getCloudinaryThumbnail, isStripeTestMode } from '@/lib/utils';
 
 interface NavItem {
   label: string;
@@ -66,9 +66,9 @@ const NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ],
   ADMIN: [
     { label: 'Overview', icon: LayoutDashboardIcon, to: '/dashboard' },
-    { label: 'Disputes', icon: GavelIcon },
-    { label: 'Users', icon: UsersIcon },
-    { label: 'Contracts', icon: FileTextIcon },
+    { label: 'Disputes', icon: GavelIcon, to: '/admin/disputes' },
+    { label: 'Users', icon: UsersIcon, to: '/admin/users' },
+    { label: 'Contracts', icon: FileTextIcon, to: '/admin/contracts' },
   ],
 };
 
@@ -219,6 +219,16 @@ export default function AppLayout() {
           {!isSidebarOpen && <Logo className="hidden lg:flex" />}
 
           <div className="ml-auto flex items-center gap-2">
+            {/* Only while the platform runs on Stripe test keys (D-022). */}
+            {isStripeTestMode && (
+              <Badge
+                variant="outline"
+                title="Payments use Stripe test mode, so no card is charged."
+                className="hidden border-amber-500/40 font-normal text-amber-700 sm:inline-flex dark:text-amber-400"
+              >
+                Test environment
+              </Badge>
+            )}
             <ThemeToggle />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

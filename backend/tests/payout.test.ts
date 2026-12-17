@@ -12,6 +12,7 @@ jest.mock('../src/lib/prisma', () => {
     user: { findUnique: jest.fn() },
     job: { updateMany: jest.fn() },
     contract: {
+      findFirst: jest.fn(),
       findMany: jest.fn(),
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
@@ -54,6 +55,16 @@ const deliveredContract = {
   approvedAt: null as Date | null,
   freelancer: { freelancerProfile: { stripeAccountId: 'acct_freelancer' } },
 };
+/** The same contract once its payout is claimed (D-021): approved. */
+const approvedContract = { ...deliveredContract, approvedAt: new Date('2026-12-20T09:00:00Z') };
+
+/** What releaseContractPayment pays: approved, or a dispute decided RELEASE. */
+const PAYOUT_CLAIMED = {
+  OR: [
+    { status: 'DELIVERED', approvedAt: { not: null } },
+    { status: 'DISPUTED', dispute: { is: { outcome: 'RELEASE' } } },
+  ],
+};
 
 /** Stripe's definite "no" (saved with the key): here, the platform's balance is too low. */
 function balanceTooLow() {
@@ -68,6 +79,7 @@ function balanceTooLow() {
 beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {}); // failures are logged on purpose
   db.contract.findUnique.mockResolvedValue(deliveredContract);
+  db.contract.findFirst.mockResolvedValue(approvedContract);
   db.contract.updateMany.mockResolvedValue({ count: 1 });
   db.contract.findUniqueOrThrow.mockResolvedValue({ ...deliveredContract, status: 'COMPLETED' });
   db.payment.count.mockResolvedValue(0);
@@ -83,13 +95,17 @@ describe('POST /api/contracts/:id/approve (approve and release)', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.contract.status).toBe('COMPLETED');
-    // 1. The approval, only if still delivered and not approved yet.
+    // 1. The approval = the claim (D-021), only if still delivered and not approved yet.
     expect(db.contract.updateMany.mock.calls[0][0].where).toEqual({
       id: CONTRACT_ID,
       status: 'DELIVERED',
       approvedAt: null,
     });
-    // 2. The transfer: price − fee, to the freelancer, with the first idempotency key.
+    // 2. The transfer, only for a claimed contract: price − fee, with the first key.
+    expect(db.contract.findFirst.mock.calls[0][0].where).toEqual({
+      id: CONTRACT_ID,
+      ...PAYOUT_CLAIMED,
+    });
     expect(createTransfer).toHaveBeenCalledTimes(1);
     expect(createTransfer).toHaveBeenCalledWith(
       {
@@ -157,7 +173,6 @@ describe('POST /api/contracts/:id/approve (approve and release)', () => {
   it('approving twice: the second gets 409 and no second transfer', async () => {
     db.contract.findUnique
       .mockResolvedValueOnce(deliveredContract) // 1st approve
-      .mockResolvedValueOnce(deliveredContract) // its payout
       .mockResolvedValueOnce({ ...deliveredContract, status: 'COMPLETED', approvedAt: new Date() });
 
     const first = await approve();
@@ -168,7 +183,18 @@ describe('POST /api/contracts/:id/approve (approve and release)', () => {
     expect(createTransfer).toHaveBeenCalledTimes(1);
   });
 
-  it('two approves at the same moment: only one saves the approval (0 rows → 409)', async () => {
+  it('already approved (by the auto-release, payout on hold): 409, no second claim', async () => {
+    db.contract.findUnique.mockResolvedValue(approvedContract);
+
+    const response = await approve();
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.message).toBe('This contract is already approved');
+    expect(db.contract.updateMany).not.toHaveBeenCalled();
+    expect(createTransfer).not.toHaveBeenCalled();
+  });
+
+  it('another claim won at the same moment (an approve, a cancel, a dispute): 0 rows → 409, nothing paid', async () => {
     db.contract.updateMany.mockResolvedValueOnce({ count: 0 });
 
     const response = await approve();
@@ -213,19 +239,33 @@ describe('releaseContractPayment (one payout, safe to run twice)', () => {
     });
   });
 
-  it.each(['ACTIVE', 'COMPLETED', 'CANCELLED', 'DISPUTED'])(
-    'a %s contract is skipped: no transfer',
-    async (status) => {
-      db.contract.findUnique.mockResolvedValue({ ...deliveredContract, status });
+  it('a contract that is not claimed (or already paid) is skipped: no transfer', async () => {
+    db.contract.findFirst.mockResolvedValue(null);
 
-      await expect(releaseContractPayment(CONTRACT_ID)).resolves.toBe('skipped');
-      expect(createTransfer).not.toHaveBeenCalled();
-    },
-  );
+    await expect(releaseContractPayment(CONTRACT_ID)).resolves.toBe('skipped');
+    expect(db.contract.findFirst.mock.calls[0][0].where).toEqual({
+      id: CONTRACT_ID,
+      ...PAYOUT_CLAIMED,
+    });
+    expect(createTransfer).not.toHaveBeenCalled();
+  });
+
+  it('a dispute decided RELEASE: the same payout, DISPUTED → COMPLETED', async () => {
+    db.contract.findFirst.mockResolvedValue({ ...deliveredContract, status: 'DISPUTED' });
+
+    await expect(releaseContractPayment(CONTRACT_ID)).resolves.toBe('paid');
+
+    expect(createTransfer.mock.calls[0][0].amount).toBe(54_000);
+    expect(db.contract.updateMany.mock.calls[0][0].where).toEqual({
+      id: CONTRACT_ID,
+      status: 'DISPUTED',
+    });
+    expect(db.contract.updateMany.mock.calls[0][0].data.status).toBe('COMPLETED');
+  });
 
   it('the freelancer has no Stripe account: FAILED row without calling Stripe', async () => {
-    db.contract.findUnique.mockResolvedValue({
-      ...deliveredContract,
+    db.contract.findFirst.mockResolvedValue({
+      ...approvedContract,
       freelancer: { freelancerProfile: { stripeAccountId: null } },
     });
 
@@ -266,27 +306,33 @@ describe('releaseContractPayment (one payout, safe to run twice)', () => {
 describe('runReleaseCheck (the scheduled check)', () => {
   const now = new Date('2026-12-20T10:00:00Z');
 
-  it('picks only DELIVERED contracts that are due: auto-release time passed, or approved', async () => {
+  it('first claims the due auto-releases (one update), then pays every claimed payout', async () => {
     db.contract.findMany.mockResolvedValue([]);
 
     await runReleaseCheck(now);
 
+    // 1. The claim: DELIVERED, not approved, time passed → approved now. Never DISPUTED.
+    expect(db.contract.updateMany).toHaveBeenCalledWith({
+      where: { status: 'DELIVERED', approvedAt: null, autoReleaseAt: { lte: now } },
+      data: { approvedAt: now },
+    });
+    // 2. Then every claimed payout: approved (now or before), or a dispute decided RELEASE.
     expect(db.contract.findMany).toHaveBeenCalledWith({
-      where: {
-        status: 'DELIVERED', // never DISPUTED (a dispute stops the auto-release)
-        OR: [{ autoReleaseAt: { lte: now } }, { approvedAt: { not: null } }],
-      },
+      where: PAYOUT_CLAIMED,
       select: { id: true },
     });
+    expect(db.contract.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      db.contract.findMany.mock.invocationCallOrder[0],
+    );
     expect(createTransfer).not.toHaveBeenCalled();
   });
 
   it('each contract on its own: one error does not stop the others', async () => {
     db.contract.findMany.mockResolvedValue([{ id: 'c-1' }, { id: 'c-2' }, { id: 'c-3' }]);
-    db.contract.findUnique
-      .mockResolvedValueOnce({ ...deliveredContract, id: 'c-1' })
+    db.contract.findFirst
+      .mockResolvedValueOnce({ ...approvedContract, id: 'c-1' })
       .mockRejectedValueOnce(new Error('database hiccup'))
-      .mockResolvedValueOnce({ ...deliveredContract, id: 'c-3' });
+      .mockResolvedValueOnce({ ...approvedContract, id: 'c-3' });
 
     const results = await runReleaseCheck(now);
 
@@ -296,7 +342,7 @@ describe('runReleaseCheck (the scheduled check)', () => {
 
   it('running it again after a payout changes nothing (the contract is COMPLETED now)', async () => {
     db.contract.findMany.mockResolvedValue([{ id: CONTRACT_ID }]);
-    db.contract.findUnique.mockResolvedValue({ ...deliveredContract, status: 'COMPLETED' });
+    db.contract.findFirst.mockResolvedValue(null); // no longer claimed: it's COMPLETED
 
     const results = await runReleaseCheck(now);
 

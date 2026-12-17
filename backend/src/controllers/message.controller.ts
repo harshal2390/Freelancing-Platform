@@ -8,9 +8,9 @@ import {
 
 // Query strings are checked by validateQuery (res.locals.query), bodies by validateBody.
 
-/** GET /api/messages?contractId= (its employer or freelancer: the chat, oldest first) */
+/** GET /api/messages?contractId= (its employer or freelancer, or an admin while DISPUTED) */
 export async function showMessages(req: Request, res: Response): Promise<void> {
-  res.json({ messages: await listContractMessages(res.locals.query.contractId, req.user!.id) });
+  res.json({ messages: await listContractMessages(res.locals.query.contractId, req.user!) });
 }
 
 /** POST /api/messages (its employer or freelancer: send a message; the doorbell rings) */

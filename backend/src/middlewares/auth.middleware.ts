@@ -8,7 +8,8 @@ import { ApiError } from '../utils/ApiError';
 /**
  * Allows the request only with a valid `Authorization: Bearer <token>` header.
  * The user is re-read from the database every time, so a deleted or suspended
- * user is blocked at once, even if their token has not expired yet.
+ * user is blocked at once, even if their token has not expired yet. A suspended user gets 401
+ * (not 403), so their open tab logs out (D-021).
  */
 export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization;
@@ -23,7 +24,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   });
 
   if (!user) throw new ApiError(401, 'Login required');
-  if (user.status === 'SUSPENDED') throw new ApiError(403, 'This account is suspended');
+  if (user.status === 'SUSPENDED') throw new ApiError(401, 'This account is suspended');
 
   req.user = { id: user.id, role: user.role };
   next();

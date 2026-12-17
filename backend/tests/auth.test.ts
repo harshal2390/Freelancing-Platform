@@ -201,11 +201,14 @@ describe('GET /api/auth/me', () => {
     expect(response.body.user).not.toHaveProperty('passwordHash');
   });
 
-  it('blocks a user who was suspended after logging in', async () => {
+  it('blocks a user who was suspended after logging in with 401, so their tab logs out (D-021)', async () => {
     const user = buildUser({ status: 'SUSPENDED' });
     findUniqueUser.mockImplementation(returnsUser(user));
 
-    expect((await asUser(createAccessToken(user.id))).status).toBe(403);
+    const response = await asUser(createAccessToken(user.id));
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.message).toBe('This account is suspended');
   });
 
   it('returns 401 when the user behind a valid token no longer exists', async () => {

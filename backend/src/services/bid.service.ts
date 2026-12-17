@@ -50,7 +50,7 @@ export type BidWithBidder = Prisma.BidGetPayload<{ include: typeof withBidderSum
 export type BidderProfile = Prisma.UserGetPayload<{ select: typeof bidderProfileFields }>;
 
 /** Complete = bio, at least one skill and a location (spec §3.2). */
-function isProfileComplete(profile: FreelancerProfile): boolean {
+export function isProfileComplete(profile: FreelancerProfile): boolean {
   return profile.bio !== '' && profile.skills.length > 0 && profile.location !== '';
 }
 

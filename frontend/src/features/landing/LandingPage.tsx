@@ -57,7 +57,7 @@ const GUARANTEES: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: ScaleIcon,
     title: 'Fair disputes',
-    text: 'Agree on a split, or a neutral admin decides.',
+    text: 'Can’t agree? A neutral admin reads both sides and decides.',
   },
 ];
 
@@ -130,7 +130,7 @@ const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: GavelIcon,
     title: 'Two-sided disputes',
-    text: 'Propose a full release, a refund or a split. If you can’t agree, an admin decides.',
+    text: 'Either side can open one. An admin reads the chat, then releases the money or refunds it.',
   },
   {
     icon: BanknoteIcon,
@@ -155,19 +155,19 @@ const FAQS = [
   },
   {
     q: 'What if we disagree about the work?',
-    a: 'Either side can open a dispute, which pauses the auto-release. You can agree on a full release, a full refund or a split. If you can’t agree, an admin reviews the contract and chat and decides.',
+    a: 'Either side can open a dispute before the work is approved, which stops the auto-release. The money stays in escrow while an admin reviews the contract and the chat, then releases it to the freelancer or refunds the client in full.',
   },
   {
     q: 'Can a project be cancelled?',
-    a: 'Yes. One side requests a cancellation and the other accepts; the client then gets a full refund. If the other side refuses, it becomes a dispute.',
+    a: 'Yes. Before the escrow is funded, either side can cancel and no money moves. After that, the freelancer can cancel and the client gets a full refund; a client who wants out opens a dispute instead.',
   },
   {
     q: 'How much does it cost?',
     a: 'Joining is free, and employers pay only the project price. Freelancers pay a 10% fee, taken from the price when the payment is released. Both sides see the exact amounts before anyone commits.',
   },
   {
-    q: 'Is real money involved?',
-    a: 'No. FreelanceHub is a portfolio project. Payments run in Stripe test mode, so you can try the whole flow with test cards and no real money moves.',
+    q: 'Is my payment secure?',
+    a: 'Yes. Card payments are processed by Stripe, and your card details go straight to Stripe: they never touch our servers. The money is held until the work is approved, or refunded if the project is cancelled.',
   },
 ];
 
@@ -530,8 +530,8 @@ function EscrowLifecycle() {
           <div>
             <p className="font-medium">Can’t agree?</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Open a dispute: auto-release pauses, you propose a release, refund or split, and an
-              admin decides if needed.
+              Open a dispute: the auto-release stops, and an admin reads both sides and the chat,
+              then releases the money or refunds it.
             </p>
           </div>
         </div>
@@ -714,8 +714,7 @@ function Footer() {
       </div>
       <div className="border-t">
         <p className="mx-auto max-w-6xl px-4 py-6 text-xs text-muted-foreground md:px-6">
-          © {CURRENT_YEAR} FreelanceHub · A portfolio project. Payments run in Stripe test mode and
-          no real money moves.
+          © {CURRENT_YEAR} FreelanceHub · Payments processed by Stripe.
         </p>
       </div>
     </footer>

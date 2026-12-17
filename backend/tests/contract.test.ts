@@ -13,17 +13,19 @@ import {
 jest.mock('../src/lib/prisma', () => {
   const fake = {
     user: { findUnique: jest.fn() },
-    job: { updateMany: jest.fn() },
-    bid: { findUnique: jest.fn(), updateMany: jest.fn() },
+    job: { updateMany: jest.fn(), count: jest.fn() },
+    bid: { findUnique: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
+    freelancerProfile: { findUnique: jest.fn() },
+    message: { count: jest.fn() },
     contract: {
+      count: jest.fn(),
       create: jest.fn(),
       findMany: jest.fn(),
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
-      update: jest.fn(),
       updateMany: jest.fn(),
     },
-    payment: { create: jest.fn(), findUnique: jest.fn() },
+    payment: { create: jest.fn(), findUnique: jest.fn(), aggregate: jest.fn() },
     processedStripeEvent: { create: jest.fn() },
     $transaction: jest.fn(),
   };
@@ -250,9 +252,15 @@ describe('GET /api/contracts', () => {
     expect(include.employer.select).not.toHaveProperty('email');
     expect(include.freelancer.select).not.toHaveProperty('email');
     expect(include.freelancer.select.freelancerProfile.select).toEqual({ location: true });
-    // Only the latest payout try, without its Stripe id (D-020).
-    expect(include.payments).toMatchObject({ where: { type: 'TRANSFER' }, take: 1 });
+    // Only the latest payout or refund try, without its Stripe id (D-020, D-021).
+    expect(include.payments).toMatchObject({
+      where: { type: { in: ['TRANSFER', 'REFUND'] } },
+      take: 1,
+    });
     expect(include.payments.select).not.toHaveProperty('stripeId');
+    // The dispute, without who decided it (only admins see that).
+    expect(include.dispute.select).toMatchObject({ reason: true, outcome: true, adminNote: true });
+    expect(include.dispute.select).not.toHaveProperty('resolvedById');
   });
 
   it('400 for an unknown status, 403 for an admin', async () => {
@@ -292,6 +300,7 @@ describe('GET /api/contracts/:id', () => {
 describe('POST /api/contracts/:id/checkout (fund escrow)', () => {
   beforeEach(() => {
     db.contract.findUnique.mockResolvedValue(awaitingContract);
+    db.contract.updateMany.mockResolvedValue({ count: 1 });
     createSession.mockResolvedValue({
       id: 'cs_test_new',
       client_secret: 'cs_test_new_secret_abc',
@@ -320,10 +329,20 @@ describe('POST /api/contracts/:id/checkout (fund escrow)', () => {
     expect(params).not.toHaveProperty('payment_method_types'); // the Dashboard decides
     // A double click sends the same key, so Stripe returns the same session.
     expect(options).toEqual({ idempotencyKey: `checkout-${CONTRACT_ID}-first` });
-    expect(db.contract.update).toHaveBeenCalledWith({
-      where: { id: CONTRACT_ID },
+    // Saved only while still awaiting funding (a cancel at the same moment wins, D-021).
+    expect(db.contract.updateMany).toHaveBeenCalledWith({
+      where: { id: CONTRACT_ID, status: 'AWAITING_FUNDING' },
       data: { checkoutSessionId: 'cs_test_new' },
     });
+  });
+
+  it('cancelled while the session was being made: 409, and its client secret is never sent', async () => {
+    db.contract.updateMany.mockResolvedValue({ count: 0 });
+
+    const response = await startCheckout();
+
+    expect(response.status).toBe(409);
+    expect(response.body).not.toHaveProperty('clientSecret');
   });
 
   it('reuses the saved session while it is open (no second session)', async () => {
@@ -592,6 +611,18 @@ describe('allowed status changes (spec §3.5, D-020)', () => {
     db.contract.updateMany.mockResolvedValue({ count: 0 });
     await expect(changeContractStatus(tx, CONTRACT_ID, 'ACTIVE', 'DELIVERED')).resolves.toBe(false);
   });
+
+  it('onlyIf adds conditions to the update, but never replaces the id or the status (D-021)', async () => {
+    db.contract.updateMany.mockResolvedValue({ count: 1 });
+    const sneaky = { approvedAt: null, id: 'another-id', status: 'COMPLETED' } as never;
+
+    await changeContractStatus(tx, CONTRACT_ID, 'ACTIVE', 'CANCELLED', {}, sneaky);
+
+    expect(db.contract.updateMany).toHaveBeenCalledWith({
+      where: { approvedAt: null, id: CONTRACT_ID, status: 'ACTIVE' },
+      data: { status: 'CANCELLED' },
+    });
+  });
 });
 
 describe('POST /api/contracts/:id/deliver (mark as delivered)', () => {
@@ -674,5 +705,147 @@ describe('POST /api/contracts/:id/deliver (mark as delivered)', () => {
 
     expect(response.status).toBe(409);
     expect(db.contract.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/contracts/dashboard (the dashboard summary)', () => {
+  const soon = new Date(Date.now() + DAY_MS);
+  const later = new Date(Date.now() + 3 * DAY_MS);
+  /** An open contract as the dashboard query selects it. */
+  function openContract(id: string, status: string, extra: Record<string, unknown> = {}) {
+    return {
+      id,
+      status,
+      priceCents: 60_000,
+      freelancerFeeCents: 6_000,
+      createdAt: new Date('2026-12-01T10:00:00Z'),
+      dueAt: null,
+      autoReleaseAt: null,
+      approvedAt: null,
+      job: { title: `Job ${id}` },
+      dispute: null,
+      payments: [],
+      ...extra,
+    };
+  }
+
+  beforeEach(() => {
+    db.contract.findMany.mockResolvedValue([]);
+    db.contract.count.mockResolvedValue(0);
+    db.payment.aggregate.mockResolvedValue({ _sum: { amountCents: null } });
+    db.bid.count.mockResolvedValue(0);
+    db.message.count.mockResolvedValue(0);
+    db.job.count.mockResolvedValue(0);
+    db.freelancerProfile.findUnique.mockResolvedValue(null);
+  });
+
+  it('needs a login (401) and refuses an admin (403)', async () => {
+    expect((await request(app).get('/api/contracts/dashboard')).status).toBe(401);
+    const response = await request(app)
+      .get('/api/contracts/dashboard')
+      .set(loginAs('ADMIN', EMPLOYER_ID));
+    expect(response.status).toBe(403);
+  });
+
+  it('a new user gets zeros, nothing done and an empty list', async () => {
+    const response = await request(app).get('/api/contracts/dashboard').set(asFreelancer());
+
+    expect(response.status).toBe(200);
+    expect(response.body.dashboard).toEqual({
+      stats: { activeContracts: 0, pendingBids: 0, openJobs: 0, inEscrowCents: 0, earnedCents: 0 },
+      checklist: { profile: false, stripe: false, bid: false, payout: false },
+      attention: [],
+      unreadMessages: 0,
+    });
+  });
+
+  it('freelancer: counts only their own data, escrow is price − fee, deliver soonest first', async () => {
+    db.contract.findMany.mockResolvedValue([
+      openContract('a', 'AWAITING_FUNDING'), // not funded: not held, nothing to do yet
+      openContract('b', 'ACTIVE', { dueAt: later }),
+      openContract('c', 'ACTIVE', { dueAt: soon }),
+      openContract('d', 'DELIVERED', { approvedAt: new Date(), payments: [{ status: 'FAILED' }] }),
+    ]);
+    db.payment.aggregate.mockResolvedValue({ _sum: { amountCents: 27_000 } });
+    db.bid.count.mockResolvedValueOnce(2).mockResolvedValueOnce(5); // pending, then all bids
+    db.message.count.mockResolvedValue(3);
+    db.freelancerProfile.findUnique.mockResolvedValue({
+      bio: 'I build apps',
+      skills: ['react'],
+      location: 'Pune',
+      payoutsReady: true,
+    });
+
+    const response = await request(app).get('/api/contracts/dashboard').set(asFreelancer());
+
+    const { stats, checklist, attention, unreadMessages } = response.body.dashboard;
+    expect(stats).toEqual({
+      activeContracts: 3,
+      pendingBids: 2,
+      openJobs: 0,
+      inEscrowCents: 3 * 54_000,
+      earnedCents: 27_000,
+    });
+    expect(checklist).toEqual({ profile: true, stripe: true, bid: true, payout: true });
+    expect(
+      attention.map((row: { contractId: string; kind: string }) => [row.contractId, row.kind]),
+    ).toEqual([
+      ['c', 'DELIVER'],
+      ['b', 'DELIVER'],
+      ['d', 'PAYOUT_ON_HOLD'],
+    ]);
+    expect(attention[0].amountCents).toBe(54_000);
+    expect(unreadMessages).toBe(3);
+
+    // Every query is limited to this freelancer.
+    expect(db.contract.findMany.mock.calls[0][0].where.freelancerId).toBe(FREELANCER_ID);
+    expect(db.payment.aggregate.mock.calls[0][0].where.contract).toEqual({
+      freelancerId: FREELANCER_ID,
+    });
+    expect(db.message.count.mock.calls[0][0].where).toEqual({
+      readAt: null,
+      senderId: { not: FREELANCER_ID },
+      contract: { freelancerId: FREELANCER_ID },
+    });
+  });
+
+  it('employer: fund, review and disputes need them; escrow is the full price', async () => {
+    db.contract.findMany.mockResolvedValue([
+      openContract('a', 'AWAITING_FUNDING'),
+      openContract('b', 'DELIVERED', { autoReleaseAt: soon }),
+      openContract('c', 'DISPUTED', { dispute: { createdAt: new Date('2026-12-05T10:00:00Z') } }),
+      openContract('d', 'ACTIVE'), // the freelancer's turn: not in the employer's list
+    ]);
+    db.contract.count.mockResolvedValueOnce(4).mockResolvedValueOnce(3).mockResolvedValueOnce(0);
+    db.bid.count.mockResolvedValue(6);
+    db.job.count.mockResolvedValueOnce(7).mockResolvedValueOnce(2); // all jobs, then open ones
+
+    const response = await request(app).get('/api/contracts/dashboard').set(asEmployer());
+
+    const { stats, checklist, attention } = response.body.dashboard;
+    expect(stats).toMatchObject({
+      activeContracts: 3,
+      pendingBids: 6,
+      openJobs: 2,
+      inEscrowCents: 180_000,
+    });
+    expect(checklist).toEqual({ postJob: true, hire: true, fund: true, approve: false });
+    expect(attention.map((row: { kind: string }) => row.kind)).toEqual([
+      'FUND',
+      'DISPUTED',
+      'REVIEW',
+    ]);
+    expect(attention[0].amountCents).toBe(60_000);
+    // Bids waiting on this employer's OPEN jobs only.
+    expect(db.bid.count.mock.calls[0][0].where).toEqual({
+      status: 'PENDING',
+      job: { employerId: EMPLOYER_ID, status: 'OPEN' },
+    });
+    expect(db.freelancerProfile.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('is not read as a contract id (the route comes before /:id)', async () => {
+    await request(app).get('/api/contracts/dashboard').set(asEmployer());
+    expect(db.contract.findUnique).not.toHaveBeenCalled();
   });
 });

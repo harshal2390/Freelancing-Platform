@@ -9,3 +9,11 @@ export { cn } from 'cn';
 export function getCloudinaryThumbnail(url: string, width: number, height: number) {
   return url.replace('/upload/', `/upload/c_pad,b_auto,w_${width},h_${height},f_auto,q_auto/`);
 }
+
+/**
+ * Stripe's publishable key, and whether it is a test key (D-004, D-022). While the platform runs
+ * on Stripe test keys, the app shows a "Test environment" badge and the test-card hint. With a
+ * live key they disappear by themselves.
+ */
+export const stripePublishableKey: string = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? '';
+export const isStripeTestMode = stripePublishableKey.startsWith('pk_test_');

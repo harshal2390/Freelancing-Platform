@@ -3,10 +3,13 @@ import {
   BadgeCheckIcon,
   CheckIcon,
   CircleAlertIcon,
+  CircleXIcon,
+  GavelIcon,
   HourglassIcon,
   PackageCheckIcon,
   MapPinIcon,
   ShieldCheckIcon,
+  Undo2Icon,
   UserIcon,
   type LucideIcon,
 } from 'lucide-react';
@@ -44,11 +47,14 @@ import {
   formatDate,
   formatDateTime,
   getOtherPartyName,
+  getRefundState,
   isOverdue,
   isPayoutOnHold,
   useApproveContractMutation,
+  useCancelContractMutation,
   useDeliverContractMutation,
   useGetContractQuery,
+  useOpenDisputeMutation,
   useRefreshPaymentMutation,
   type Contract,
   type ContractStatus,
@@ -66,9 +72,17 @@ const STEPS_DONE: Record<ContractStatus, number> = {
   DISPUTED: 2,
 };
 
+/** Cancelled or disputed: the steps reached before it stopped (Slice 8). */
+function countStepsDone(contract: Contract) {
+  if (contract.status === 'CANCELLED') return contract.fundedAt ? 2 : 1;
+  if (contract.status === 'DISPUTED') return contract.deliveredAt ? 4 : 2;
+  return STEPS_DONE[contract.status];
+}
+
 /** The escrow tracker (design.md): Hired → Funded → In progress → Delivered → Released. */
-function EscrowTracker({ status }: { status: ContractStatus }) {
-  const doneCount = STEPS_DONE[status];
+function EscrowTracker({ contract }: { contract: Contract }) {
+  const { status } = contract;
+  const doneCount = countStepsDone(contract);
   const isMoving = status === 'AWAITING_FUNDING' || status === 'ACTIVE' || status === 'DELIVERED';
   const isReached = (index: number) => index < doneCount || (isMoving && index === doneCount);
 
@@ -314,6 +328,286 @@ function ApproveButton({
   );
 }
 
+/**
+ * "Cancel contract" with a confirm dialog (spec §3.8, D-021). Before funding: either side, no
+ * money moves. After funding (freelancer only): the employer gets the full price back.
+ */
+function CancelButton({ contract, isEmployer }: { contract: Contract; isEmployer: boolean }) {
+  const [cancelContract, { isLoading }] = useCancelContractMutation();
+  const [open, setOpen] = useState(false);
+  const isFunded = contract.status !== 'AWAITING_FUNDING';
+  const otherName = getOtherPartyName(contract, isEmployer);
+  const price = formatCents(contract.priceCents);
+
+  const onCancel = async () => {
+    try {
+      const updated = await cancelContract(contract.id).unwrap();
+      if (getRefundState(updated) === 'ON_HOLD') {
+        toast.warning(
+          'Contract cancelled. The refund is on hold for now; we retry it automatically.',
+        );
+      } else {
+        toast.success(
+          isFunded
+            ? `Contract cancelled. ${price} is on its way back to ${otherName}.`
+            : 'Contract cancelled. No money moved.',
+        );
+      }
+    } catch (error) {
+      // e.g. 409: it was just paid, approved or disputed. The page refetches the contract.
+      toast.error((error as ApiError).message);
+    }
+    setOpen(false);
+  };
+
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" className="w-full">
+          <CircleXIcon /> Cancel contract
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Cancel this contract?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {isFunded
+              ? `${otherName} gets the full ${price} back, and you won’t be paid for this job. The chat becomes read-only. You can’t undo this.`
+              : 'Nothing has been paid, so no money moves. The job closes and the chat becomes read-only. You can’t undo this.'}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {isFunded && (
+          <div className="flex justify-between rounded-lg bg-muted/50 p-3 text-sm font-medium">
+            <span>Refund to {otherName}</span>
+            <span>{price}</span>
+          </div>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep the contract</AlertDialogCancel>
+          {/* A plain button: the dialog stays open while saving. */}
+          <Button variant="destructive" onClick={onCancel} disabled={isLoading}>
+            {isLoading ? 'Cancelling…' : 'Cancel contract'}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+const MIN_DISPUTE_REASON = 20;
+const MAX_DISPUTE_REASON = 1000;
+
+/**
+ * "Open dispute" (spec §3.9): a dialog asks why (20-1000 characters, counted like the backend:
+ * after trimming). The contract becomes DISPUTED and an admin decides.
+ */
+function OpenDisputeButton({ contract }: { contract: Contract }) {
+  const [openDispute, { isLoading }] = useOpenDisputeMutation();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [serverError, setServerError] = useState('');
+  const length = reason.trim().length;
+  const fieldError =
+    serverError ||
+    (length > MAX_DISPUTE_REASON ? `Write at most ${MAX_DISPUTE_REASON} characters` : '') ||
+    (length > 0 && length < MIN_DISPUTE_REASON
+      ? `Write at least ${MIN_DISPUTE_REASON} characters`
+      : '');
+
+  const onOpenDispute = async () => {
+    try {
+      await openDispute({ id: contract.id, reason }).unwrap();
+      setOpen(false);
+      setReason('');
+      toast.success('Dispute opened. The money stays in escrow until an admin decides.');
+    } catch (error) {
+      const { message, fieldErrors } = error as ApiError;
+      if (fieldErrors.reason) {
+        setServerError(fieldErrors.reason); // under the input
+      } else {
+        setOpen(false); // e.g. 409: just approved; the page refetches the contract
+        toast.error(message);
+      }
+    }
+  };
+
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" className="w-full">
+          <GavelIcon /> Open dispute
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Open a dispute?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The money stays in escrow and the auto-release stops. An admin reads your reason and the
+            chat, then releases the money to the freelancer or refunds the employer. A contract can
+            have only one dispute, and you can’t undo it.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="space-y-2">
+          <Label htmlFor="disputeReason">What went wrong?</Label>
+          <Textarea
+            id="disputeReason"
+            rows={5}
+            className="max-h-60 max-w-full wrap-anywhere"
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value);
+              setServerError('');
+            }}
+            placeholder="Explain the problem: what was agreed, and what happened."
+            aria-invalid={!!fieldError}
+          />
+          <div className="flex justify-between gap-3 text-xs">
+            <span className="text-destructive">{fieldError}</span>
+            <span className={cn('text-muted-foreground', fieldError && 'text-destructive')}>
+              {length}/{MAX_DISPUTE_REASON}
+            </span>
+          </div>
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Not now</AlertDialogCancel>
+          <Button
+            variant="destructive"
+            onClick={onOpenDispute}
+            disabled={isLoading || length < MIN_DISPUTE_REASON || length > MAX_DISPUTE_REASON}
+          >
+            {isLoading ? 'Opening…' : 'Open dispute'}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * "Something wrong?" (spec §3.8, §3.9). Before funding: either side can cancel. After funding,
+ * until approved: the freelancer can cancel (full refund), and both sides can open a dispute.
+ */
+function ContractActions({ contract, isEmployer }: { contract: Contract; isEmployer: boolean }) {
+  const isUnfunded = contract.status === 'AWAITING_FUNDING';
+  const isDisputable =
+    (contract.status === 'ACTIVE' || contract.status === 'DELIVERED') && !contract.approvedAt;
+  if (!isUnfunded && !isDisputable) return null;
+
+  const text = isUnfunded
+    ? 'Changed your mind? Cancel before funding: no money moves.'
+    : isEmployer
+      ? 'Not happy with the work, or no reply? Open a dispute: the money stays in escrow and an admin decides.'
+      : 'Can’t finish? Cancel, and the client gets a full refund. Disagree about the work? Open a dispute: an admin decides.';
+
+  return (
+    <Card>
+      <CardContent className="space-y-3 pt-6 text-sm">
+        <p className="font-medium">Something wrong?</p>
+        <p className="text-muted-foreground">{text}</p>
+        <div className="space-y-2">
+          {(isUnfunded || !isEmployer) && (
+            <CancelButton contract={contract} isEmployer={isEmployer} />
+          )}
+          {isDisputable && <OpenDisputeButton contract={contract} />}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The dispute: who opened it and why, then the admin's decision (plain text, never HTML). */
+function DisputeCard({ contract, isEmployer }: { contract: Contract; isEmployer: boolean }) {
+  const { dispute } = contract;
+  if (!dispute) return null;
+  const myId = isEmployer ? contract.employerId : contract.freelancerId;
+  const openedBy = dispute.openedById === myId ? 'you' : getOtherPartyName(contract, isEmployer);
+
+  return (
+    <Card>
+      <CardContent className="space-y-2 pt-6 text-sm">
+        <p className="flex items-center gap-2 font-medium">
+          <GavelIcon className="size-4" /> Dispute
+        </p>
+        <p className="text-muted-foreground">
+          Opened by {openedBy} on {formatDateTime(dispute.createdAt)}
+        </p>
+        <p className="leading-relaxed wrap-anywhere whitespace-pre-line">{dispute.reason}</p>
+        {dispute.status === 'RESOLVED' && (
+          <div className="space-y-1 border-t pt-3">
+            <p className="font-medium">
+              Decision:{' '}
+              {dispute.outcome === 'RELEASE'
+                ? 'the money goes to the freelancer'
+                : 'the employer gets a full refund'}
+            </p>
+            {dispute.resolvedAt && (
+              <p className="text-muted-foreground">{formatDateTime(dispute.resolvedAt)}</p>
+            )}
+            {dispute.adminNote && (
+              <p className="leading-relaxed wrap-anywhere whitespace-pre-line">
+                {dispute.adminNote}
+              </p>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** CANCELLED: who cancelled, and where the refund is (spec §3.8). */
+function CancelledCard({ contract, isEmployer }: { contract: Contract; isEmployer: boolean }) {
+  const otherName = getOtherPartyName(contract, isEmployer);
+  const myId = isEmployer ? contract.employerId : contract.freelancerId;
+  const price = formatCents(contract.priceCents);
+  const by =
+    contract.cancelledById === myId
+      ? 'you'
+      : contract.cancelledById === contract.employerId ||
+          contract.cancelledById === contract.freelancerId
+        ? otherName
+        : 'an admin after a dispute';
+  const who = `Cancelled by ${by}${contract.cancelledAt ? ` on ${formatDate(contract.cancelledAt)}` : ''}.`;
+  const refund = getRefundState(contract);
+
+  if (!refund) {
+    return (
+      <InfoCard
+        icon={CircleXIcon}
+        title="Contract cancelled"
+        text={`${who} It was never funded, so no money moved.`}
+      />
+    );
+  }
+  if (refund === 'REFUNDED') {
+    return (
+      <InfoCard
+        icon={Undo2Icon}
+        tone="success"
+        title={`Refunded ${price}`}
+        text={`${who} ${isEmployer ? 'The full price went back to your card. Your bank can take 5–10 days to show it.' : `The full price went back to ${otherName}.`}`}
+      />
+    );
+  }
+  if (refund === 'ON_HOLD') {
+    return (
+      <InfoCard
+        icon={CircleAlertIcon}
+        tone="warning"
+        title="Refund on hold"
+        text={`${who} The refund didn’t go through yet. We retry automatically${isEmployer ? ': nothing to do on your side.' : '.'}`}
+      />
+    );
+  }
+  return (
+    <InfoCard
+      icon={HourglassIcon}
+      title="Refund on its way"
+      text={`${who} ${price} is on its way back to ${isEmployer ? 'your card' : otherName}. Stripe finishes it by itself.`}
+    />
+  );
+}
+
 /** What the freelancer wrote when delivering (plain text, never HTML). */
 function DeliveryNoteCard({ contract }: { contract: Contract }) {
   if (!contract.deliveredAt) return null;
@@ -368,29 +662,30 @@ function NextStep({ contract, isEmployer }: { contract: Contract; isEmployer: bo
       </InfoCard>
     );
   }
+  if (isPayoutOnHold(contract)) {
+    // DELIVERED (approved), or DISPUTED after an admin decided "release". Neutral wording: the
+    // cause can be the freelancer's Stripe account or our balance (D-020).
+    return (
+      <InfoCard
+        icon={CircleAlertIcon}
+        tone="warning"
+        title="Payout on hold"
+        text={
+          isEmployer
+            ? `The transfer to ${otherName} didn’t go through yet. Nothing to do on your side: we retry automatically.`
+            : 'The transfer to your Stripe account didn’t go through yet. We retry automatically. Check your Payouts page in case Stripe needs details from you.'
+        }
+      >
+        {!isEmployer && (
+          <Button asChild variant="outline" size="sm" className="w-full">
+            <Link to="/payouts">Open Payouts</Link>
+          </Button>
+        )}
+      </InfoCard>
+    );
+  }
   if (contract.status === 'DELIVERED') {
     const releaseAt = contract.autoReleaseAt ? formatDateTime(contract.autoReleaseAt) : '';
-    if (isPayoutOnHold(contract)) {
-      // Neutral wording: the cause can be the freelancer's Stripe account or our balance (D-020).
-      return (
-        <InfoCard
-          icon={CircleAlertIcon}
-          tone="warning"
-          title="Payout on hold"
-          text={
-            isEmployer
-              ? `The transfer to ${otherName} didn’t go through yet. Nothing to do on your side: we retry automatically.`
-              : 'The transfer to your Stripe account didn’t go through yet. We retry automatically. Check your Payouts page in case Stripe needs details from you.'
-          }
-        >
-          {!isEmployer && (
-            <Button asChild variant="outline" size="sm" className="w-full">
-              <Link to="/payouts">Open Payouts</Link>
-            </Button>
-          )}
-        </InfoCard>
-      );
-    }
     if (contract.approvedAt) {
       // Approved, the payout is on its way (the check finishes it within a minute).
       return (
@@ -417,6 +712,26 @@ function NextStep({ contract, isEmployer }: { contract: Contract; isEmployer: bo
       />
     );
   }
+  if (contract.status === 'DISPUTED') {
+    if (contract.dispute?.status === 'RESOLVED') {
+      // Decided "release" (a refund makes the contract CANCELLED at once): being paid out.
+      return (
+        <InfoCard
+          icon={HourglassIcon}
+          title="Decided: payout on its way"
+          text="An admin released the money to the freelancer. It is being sent to their Stripe account. Refresh in a minute."
+        />
+      );
+    }
+    return (
+      <InfoCard
+        icon={GavelIcon}
+        tone="warning"
+        title="Dispute open: an admin decides"
+        text={`The money stays in escrow and the auto-release is stopped. An admin reads both sides and the chat, then pays ${isEmployer ? otherName : 'you'} or refunds ${isEmployer ? 'you' : otherName}. You can keep talking in the chat.`}
+      />
+    );
+  }
   if (contract.status === 'COMPLETED') {
     const payout = formatCents(contract.priceCents - contract.freelancerFeeCents);
     const paidOn = contract.completedAt ? formatDate(contract.completedAt) : '';
@@ -433,7 +748,7 @@ function NextStep({ contract, isEmployer }: { contract: Contract; isEmployer: bo
       />
     );
   }
-  return null;
+  return <CancelledCard contract={contract} isEmployer={isEmployer} />;
 }
 
 /** The other side of the contract: name, company or location, and (employer) their profile. */
@@ -569,7 +884,7 @@ export default function ContractDetailPage() {
 
       <Card>
         <CardContent className="pt-6">
-          <EscrowTracker status={contract.status} />
+          <EscrowTracker contract={contract} />
         </CardContent>
       </Card>
 
@@ -587,6 +902,8 @@ export default function ContractDetailPage() {
 
         <div className="space-y-4">
           <NextStep contract={contract} isEmployer={isEmployer} />
+          <ContractActions contract={contract} isEmployer={isEmployer} />
+          <DisputeCard contract={contract} isEmployer={isEmployer} />
           <DeliveryNoteCard contract={contract} />
 
           <Card>
@@ -636,6 +953,9 @@ export default function ContractDetailPage() {
               )}
               {contract.completedAt && (
                 <SummaryRow label="Paid out">{formatDate(contract.completedAt)}</SummaryRow>
+              )}
+              {contract.cancelledAt && (
+                <SummaryRow label="Cancelled">{formatDate(contract.cancelledAt)}</SummaryRow>
               )}
             </CardContent>
           </Card>

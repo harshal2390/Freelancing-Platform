@@ -29,6 +29,28 @@ describe('GET /api/health', () => {
   });
 });
 
+describe('CORS (the live frontend is on another address)', () => {
+  it('allows our own frontend (FRONTEND_URL)', async () => {
+    const preflight = await request(app)
+      .options('/api/auth/login')
+      .set('Origin', 'http://localhost:5173') // FRONTEND_URL in tests/setup/test-env.ts
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'authorization,content-type');
+
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+  });
+
+  it("doesn't allow any other website", async () => {
+    queryRaw.mockResolvedValue([{ '?column?': 1 }]);
+
+    const response = await request(app).get('/api/health').set('Origin', 'https://evil.example');
+
+    // The browser blocks the page from reading the answer when this header doesn't name it.
+    expect(response.headers['access-control-allow-origin']).not.toBe('https://evil.example');
+  });
+});
+
 describe('unknown routes', () => {
   it('returns a JSON 404', async () => {
     const response = await request(app).get('/api/does-not-exist');

@@ -29,6 +29,7 @@ const app = createApp();
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const WEBHOOK_SECRET = 'whsec_test_secret'; // same as tests/setup/test-env.ts
+const CONNECT_WEBHOOK_SECRET = 'whsec_test_connect_secret'; // same as tests/setup/test-env.ts
 
 function loginAs(role: 'FREELANCER' | 'EMPLOYER') {
   findUniqueUser.mockResolvedValue({ id: USER_ID, role, status: 'ACTIVE' });
@@ -155,9 +156,9 @@ describe('POST /api/stripe/webhook', () => {
   });
   beforeEach(() => retrieveAccount.mockResolvedValue(buildAccount('active', true)));
 
-  /** Sends a body signed with our webhook secret, exactly like Stripe does. */
-  function sendSigned(payload: string) {
-    const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET });
+  /** Sends a body signed with a webhook secret (ours by default), exactly like Stripe does. */
+  function sendSigned(payload: string, secret = WEBHOOK_SECRET) {
+    const signature = stripe.webhooks.generateTestHeaderString({ payload, secret });
     return request(app)
       .post('/api/stripe/webhook')
       .set('Content-Type', 'application/json')
@@ -177,6 +178,23 @@ describe('POST /api/stripe/webhook', () => {
       where: { stripeAccountId: 'acct_123' },
       data: { payoutsReady: true },
     });
+  });
+
+  it('signed with the second secret (the live "Connected accounts" endpoint): also accepted (200)', async () => {
+    const response = await sendSigned(accountUpdated, CONNECT_WEBHOOK_SECRET);
+
+    expect(response.status).toBe(200);
+    expect(profile.updateMany).toHaveBeenCalledWith({
+      where: { stripeAccountId: 'acct_123' },
+      data: { payoutsReady: true },
+    });
+  });
+
+  it('signed with any other secret: 400 and nothing is saved', async () => {
+    const response = await sendSigned(accountUpdated, 'whsec_someone_else');
+
+    expect(response.status).toBe(400);
+    expect(createProcessedEvent).not.toHaveBeenCalled();
   });
 
   it('a fake or missing signature: 400 and nothing is saved', async () => {

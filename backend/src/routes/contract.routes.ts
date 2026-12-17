@@ -1,16 +1,24 @@
 import { Router } from 'express';
 import {
   postApprove,
+  postCancel,
   postCheckout,
   postContract,
   postDeliver,
+  postDispute,
   postRefreshPayment,
   showContract,
+  showDashboard,
   showMyContracts,
 } from '../controllers/contract.controller';
 import { requireAuth, requireRole } from '../middlewares/auth.middleware';
 import { validateBody, validateIdParam, validateQuery } from '../middlewares/validate.middleware';
-import { contractsQuerySchema, deliverSchema, hireSchema } from '../validators/contract.validator';
+import {
+  contractsQuerySchema,
+  deliverSchema,
+  hireSchema,
+  openDisputeSchema,
+} from '../validators/contract.validator';
 
 const router = Router();
 
@@ -31,13 +39,24 @@ router.post(
 );
 router.post('/:id/approve', requireRole('EMPLOYER'), validateIdParam, postApprove);
 
-// Both sides of a contract (the service checks it's theirs).
+// Both sides of a contract (the service checks it's theirs, and who may do what: D-021).
+router.post('/:id/cancel', requireRole('EMPLOYER', 'FREELANCER'), validateIdParam, postCancel);
+router.post(
+  '/:id/dispute',
+  requireRole('EMPLOYER', 'FREELANCER'),
+  validateIdParam,
+  validateBody(openDisputeSchema),
+  postDispute,
+);
 router.get(
   '/',
   requireRole('EMPLOYER', 'FREELANCER'),
   validateQuery(contractsQuerySchema),
   showMyContracts,
 );
+// The dashboard's summary (most of it is about contracts and their money). Before `/:id`,
+// which would read "dashboard" as an id.
+router.get('/dashboard', requireRole('EMPLOYER', 'FREELANCER'), showDashboard);
 router.get('/:id', requireRole('EMPLOYER', 'FREELANCER'), validateIdParam, showContract);
 
 export default router;

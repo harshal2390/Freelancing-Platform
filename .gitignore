@@ -22,6 +22,5 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
-# Playwright
-test-results/
-playwright-report/
+# Personal notes (local only)
+docs/learning-notes.md

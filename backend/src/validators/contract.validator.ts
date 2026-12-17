@@ -28,6 +28,16 @@ export const deliverSchema = z.object({
     .transform((message) => message || undefined),
 });
 
+/** POST /api/contracts/:id/dispute: why, 20-1000 characters, saved trimmed (spec §3.9). */
+export const openDisputeSchema = z.object({
+  reason: z
+    .string({ error: 'Reason is required' })
+    .trim()
+    .min(20, { error: 'Reason must be at least 20 characters' })
+    .max(1000, { error: 'Reason must be at most 1000 characters' }),
+});
+
 export type HireInput = z.infer<typeof hireSchema>;
 export type ContractsQuery = z.infer<typeof contractsQuerySchema>;
 export type DeliverInput = z.infer<typeof deliverSchema>;
+export type OpenDisputeInput = z.infer<typeof openDisputeSchema>;
