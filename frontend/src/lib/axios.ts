@@ -6,10 +6,15 @@ export const getStoredToken = () => localStorage.getItem(TOKEN_STORAGE_KEY);
 export const saveToken = (token: string) => localStorage.setItem(TOKEN_STORAGE_KEY, token);
 export const clearToken = () => localStorage.removeItem(TOKEN_STORAGE_KEY);
 
-/** The one axios instance for every backend call. In dev, Vite proxies /api to the backend. */
+/**
+ * The one axios instance for every backend call. In dev, Vite proxies /api to the backend.
+ * On the live site VITE_API_BASE_URL is the backend's full address (Render).
+ */
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
-  timeout: 15_000,
+  // 70 s: the live backend runs on Render's free plan, which sleeps after 15 minutes without
+  // visitors and takes about a minute to wake up. The first call after that must wait for it.
+  timeout: 70_000,
 });
 
 // Attach the login token to every request.

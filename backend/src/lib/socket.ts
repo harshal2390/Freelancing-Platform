@@ -1,5 +1,6 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
+import { env } from '../config/env';
 import { authenticateSocket } from '../middlewares/auth.middleware';
 
 /**
@@ -16,7 +17,8 @@ const userRoom = (userId: string) => `user:${userId}`;
 
 /** Called once, by server.ts. */
 export function createSocketServer(httpServer: HttpServer): Server {
-  io = new Server(httpServer);
+  // The live frontend is on another address (Vercel), so allow it, like Express does (app.ts).
+  io = new Server(httpServer, { cors: { origin: env.frontendUrl } });
   io.use(authenticateSocket); // the login check, once per connection
   io.on('connection', (socket) => {
     // `socket.data` is our own space on the connection: the login check put the user id there.

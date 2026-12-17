@@ -98,6 +98,24 @@ async function applyEventOnce(
 }
 
 /**
+ * Checks Stripe's signature and returns the event. A live site has two webhook endpoints with
+ * their own secrets (env.ts), so we try each secret: an event signed with neither is fake → 400.
+ */
+function verifyStripeEvent(rawBody: Buffer, signature: string | undefined): Stripe.Event {
+  const secrets = [env.stripe.webhookSecret, env.stripe.connectWebhookSecret].filter(
+    (secret): secret is string => Boolean(secret),
+  );
+  for (const secret of secrets) {
+    try {
+      return stripe.webhooks.constructEvent(rawBody, signature ?? '', secret);
+    } catch {
+      // Not signed with this secret: try the next one.
+    }
+  }
+  throw new ApiError(400, 'Invalid Stripe signature');
+}
+
+/**
  * POST /api/stripe/webhook. Stripe calls this when something changes.
  * 1. Check the signature, so nobody can fake a call (needs the raw body).
  * 2. Apply the events we use, each one once only (applyEventOnce).
@@ -107,12 +125,7 @@ export async function processStripeWebhook(
   rawBody: Buffer,
   signature: string | undefined,
 ): Promise<void> {
-  let event: Stripe.Event;
-  try {
-    event = stripe.webhooks.constructEvent(rawBody, signature ?? '', env.stripe.webhookSecret);
-  } catch {
-    throw new ApiError(400, 'Invalid Stripe signature');
-  }
+  const event = verifyStripeEvent(rawBody, signature);
 
   if (event.type === 'account.updated') {
     // Events can arrive late or out of order (E16), so we don't trust the event body: we ask

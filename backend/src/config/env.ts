@@ -60,7 +60,11 @@ export const env = {
   // Payments (D-004, D-015). Both secrets stay in the backend.
   stripe: {
     secretKey: stripeSecretKey,
-    webhookSecret: required('STRIPE_WEBHOOK_SECRET'), // "whsec_..." from `stripe listen --print-secret`
+    // Locally `stripe listen` forwards every event with ONE secret. A live site has two Stripe
+    // webhook endpoints, each with its own secret: "Your account" (the checkout events) and
+    // "Connected accounts" (account.updated). The second one is optional (empty locally).
+    webhookSecret: required('STRIPE_WEBHOOK_SECRET'), // "whsec_..." (stripe listen, or endpoint 1)
+    connectWebhookSecret: process.env.STRIPE_CONNECT_WEBHOOK_SECRET || undefined, // endpoint 2
   },
   // Where Stripe sends people back (after onboarding, or after a payment that needs a redirect).
   frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
