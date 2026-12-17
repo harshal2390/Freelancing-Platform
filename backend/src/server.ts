@@ -5,7 +5,13 @@ import { prisma } from './lib/prisma';
 import { createSocketServer } from './lib/socket';
 import { runRefundCheck, runReleaseCheck } from './services/payout.service';
 
-const server = createApp().listen(env.port, () => {
+// Express 5 also calls this callback when listening FAILS (e.g. the port is busy), with the error.
+// Then we print it and exit with code 1, so a terminal or a host (Render) sees the crash.
+const server = createApp().listen(env.port, (error?: Error) => {
+  if (error) {
+    console.error(`Server could not start on port ${env.port}:`, error.message);
+    process.exit(1);
+  }
   console.log(`Server listening on http://localhost:${env.port} (${env.nodeEnv})`);
 });
 // Live chat (Slice 6): Socket.IO shares this HTTP server, so it runs on the same port.
