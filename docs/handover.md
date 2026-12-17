@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Slices 1 to 8 and the dashboard update are **done, committed and pushed** on `feature`. **Slice 9** (Playwright end-to-end tests, books check, login rate limit) is next. The MVP has 9 slices (D-018).
+Slices 1 to 8 and the dashboard update are **done, committed and pushed** on `feature`. That completes the MVP: it ends with Slice 8 (D-023). **Next: plan the deployment.**
 
 - Slice 6 (real-time chat + the Messages inbox, D-019) = `5014023`. The same change also arrived as `76df3d6`; the merge `78e6bbe` joined the two.
 - Slice 7 (deliver → approve → payout + auto-release, D-020) = `f11a161`. Harshal ran his own deliver → approve → paid on 2026-12-13.
@@ -11,7 +11,7 @@ Slices 1 to 8 and the dashboard update are **done, committed and pushed** on `fe
 
 ## Done
 
-- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-022 → `docs/decisions.md`.
+- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-023 → `docs/decisions.md`.
 - **Slice 1 (done, tested by Harshal, 2026-12-09):**
   - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
   - Frontend: Vite + React 19 + Tailwind 4, `/api` proxy to the backend. (The status page was removed in Slice 2; `GET /api/health` stays.)
@@ -23,18 +23,19 @@ Slices 1 to 8 and the dashboard update are **done, committed and pushed** on `fe
 - **Slice 4 (done, committed as `c810cbd`, 2026-12-11):** Stripe Connect onboarding + webhook base, bids + bidder profiles (D-015). Backend 90 tests. Details under "Next up".
   - Found out while testing: Stripe accepts a US connected account with only the `transfers` capability (no `card_payments`). The platform sandbox is a US account in USD (checked with the API on 2026-12-11).
   - The webhook's 400s are fixed: the Stripe CLI now runs with the sandbox key, and `STRIPE_WEBHOOK_SECRET` is the secret that this `stripe listen` prints. One onboarding then gave 6 `account.updated` events, all `[200]`, and 6 rows in `processed_stripe_events` (correct, see "Known issues").
-- **Slice 5 (done, committed as `30a4cd4`, 2026-12-11):** hire → contract → fund escrow with the Stripe Payment Element (D-016). Backend 123 tests, a live end-to-end run with real Stripe test payments, and a browser run (the happy path by Harshal, the other paths by Claude). Details under "Next up".
+- **Slice 5 (done, committed as `30a4cd4`, 2026-12-11):** hire → contract → fund escrow with the Stripe Payment Element (D-016). Backend 123 tests, a live run through the real API with real Stripe test payments, and a browser run (the happy path by Harshal, the other paths by Claude). Details under "Next up".
 - **After Slice 5 (2026-12-11, committed as `17d2dd1`):** the Fund escrow card and Stripe's payment form moved into `features/contracts/FundEscrowCard.tsx`, with flow comments (D-017). No behaviour change.
 - **Plan change (2026-12-12, D-018):** no notifications (no bell, no `Notification` table); Socket.IO is only for chat (Slice 6); Slices 8 and 9 merged, so the old Slice 10 is now Slice 9. Updated: spec, flow, design, decisions, CLAUDE.md (stack line) and this file. Committed with Slice 6.
 - **Slice 6 (done, committed as `5014023`, 2026-12-13):** real-time chat on the contract page and the Messages inbox with unread counts (D-019). Details under "Next up".
 - **Slice 7 (done, committed as `f11a161`, 2026-12-13):** deliver → approve → payout, auto-release, payouts list (D-020). Details under "Next up".
 - **Slice 8 (done, committed as `9fbd62a`, and with the dashboard as `ae5fffe`, 2026-12-14):** cancel + refunds, disputes, the admin panel (D-021), plus the dashboard update. Details under "Next up".
 - **Product wording (2026-12-17, D-022):** product wording on the landing page, the payment card, the payouts page and in the docs; added an environment-based "Test environment" notice.
+- **MVP scope (2026-12-17, D-023):** the planned Slice 9 was dropped. The MVP ends with Slice 8; next is the deployment.
 - Design plan for all pages → `docs/design.md`.
 
 ## In progress (exact next step)
 
-**Slice 9 (2026-12-17):** see the Slice 9 section. After Slice 9: plan the deployment (hosting, CI/CD).
+**Next (2026-12-17):** plan the deployment (hosting, CI/CD with GitHub Actions). The MVP ends with Slice 8 (D-023).
 
 - **4 small UI points** from the Slice 8 browser run are not fixed (wording and labels, listed under "Found out" in the Slice 8 section). Harshal decides: fix them as a separate small task, or leave them.
 - **Long-word chat bug:** Harshal chose not to fix it now (2026-12-13). It stays open under "Found out" in the Slice 6 section.
@@ -46,7 +47,7 @@ Slice rules: freeze the scope after "go", update spec/decisions before code, and
 
 Rules for every slice:
 
-- Each slice runs end to end (UI → API → DB) and is testable in the browser.
+- Each slice works from the UI through the API to the DB, and is testable in the browser.
 - Do the slices in order. Ask before adding any new library.
 - Backend layering is `route → controller → service`. Follow the naming rules in CLAUDE.md.
 
@@ -161,7 +162,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - After the commit (D-017): the Stripe setup, `PaymentForm` and `FundEscrowCard` moved from `ContractDetailPage.tsx` into the new `features/contracts/FundEscrowCard.tsx`.
 - **Checked by Claude (2026-12-11):**
   - Backend: 123 tests pass (was 90), build and typecheck pass. Frontend: build passes, lint has no new warnings, format done.
-  - Live end-to-end, with the real API, database and **Stripe test payments** (a script in Claude's temp folder, not in the repo): every check passed.
+  - Live run, with the real API, database and **Stripe test payments** (a script in Claude's temp folder, not in the repo): every check passed.
     - Hire: freelancer → 403, another employer → 404, bad id → 400. Hire → 201 with the deal copied (fee 10%). A second hire → 409. Withdrawing the hired or the rejected bid → 409. The job becomes IN_PROGRESS (hidden from others), the other bid REJECTED. No email or Stripe id in any response.
     - Access: list and detail only for the two parties (others 404, admin 403).
     - Pay: a second click gets the same session. A declined card leaves it AWAITING_FUNDING with the same session and no payment row. A paid card → the **webhook alone** made it ACTIVE (due date = funded + 7 days), one `CHARGE` row, and the PaymentIntent has `transfer_group` = the contract id. Paying again → 409.
@@ -169,7 +170,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
     - Webhook missed (listener stopped): the **re-check alone** made it ACTIVE. The late event, delivered afterwards, changed nothing (still one payment row).
     - Race: two hires and a withdraw sent at the same moment → one 201, two 409, one contract, no bid left pending.
     - Fee rounding: $300.50 → $30.05. The dev server serves every new page and both Stripe libraries load.
-  - **Still not tested:** the `?payment=return` redirect. Only payment methods that leave the page use it (cards don't), so it can wait for Slice 9's Playwright test (Slice 10 before D-018).
+  - **Still not tested:** the `?payment=return` redirect. Only payment methods that leave the page use it (cards don't), so check it by hand if such a payment method is ever turned on.
 - **Checked in the browser by Claude (Claude in Chrome, 2026-12-11, Harshal watching):** a new job by `employer@`, a bid from `freelancer@` (Asha), and the paths beyond the happy path. Everything behaved as designed.
   - Bid $480 / 5 days → preview "−$48, you receive $432". Hire dialog: $480 / −$48 / $432 / 5 days after funding. "Not yet" closes it and changes nothing.
   - Fund escrow → Stripe's form (Card, Cash App Pay, Amazon Pay). Pay stays disabled until the card is complete. Dark mode while the form is open: Stripe's form turns dark at once.
@@ -199,7 +200,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   5. Employer: **Fund escrow** → Stripe's form → card `4000 0000 0000 0002` → a "declined" toast, still Awaiting funding → card `4242 4242 4242 4242` (any future date, any CVC, any ZIP) → "Escrow funded" → Active (blue), due date = today + delivery days, the tracker at "In progress". The `stripe listen` window shows `checkout.session.completed` `[200]`.
   6. 3-D Secure, on a second contract: card `4000 0025 0000 3155` → Stripe's test popup → Complete → Active.
   7. Switch to dark mode while the form is open: Stripe's form changes too. Contracts page on both accounts: the tabs, and "Fund now" for the employer.
-  8. Stripe Dashboard (sandbox) → Payments: the charge for the right amount, described "Escrow: <job title>". (The E2E run already checked through the API that its `transfer_group` is the contract id.)
+  8. Stripe Dashboard (sandbox) → Payments: the charge for the right amount, described "Escrow: <job title>". (Claude's API test run already checked that its `transfer_group` is the contract id.)
   9. Landing page → Fees: $1,000 → $1,000 / −$100 / $900 and "No employer fee". FAQ → "How much does it cost?".
 - **Found out (2026-12-11):**
   - **Webhook bug found by Harshal (2026-12-11), fixed in the docs:** the documented `stripe listen --events a,b,c` doesn't work in **PowerShell**. A bare `a,b,c` is a list there, so the CLI received one event name with spaces, warned "isn't a valid event", and forwarded nothing. Only the page's re-check funded the contract (D-016's backup path worked as designed). Fix: quote the list, `--events "a,b,c"`. Claude reproduced it in PowerShell (event created at Stripe, never forwarded, contract stayed AWAITING_FUNDING), then with the quotes: the webhook alone funded a new contract (`[200]`), and the missed event, resent, funded the first one. One payment row each. No code change was needed.
@@ -208,7 +209,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   - Test payments work even though the sandbox platform shows `charges_enabled: false`.
   - `stripe events resend <evt_id>` does reach `stripe listen` (checked with `checkout.session.completed`).
   - `stripe listen` sends events in the account's default API version (`2025-02-24.acacia`), while our Stripe library uses `2026-11-18.endive`. That's fine today: the webhook reads only fields that are the same in both (`payment_status`, `client_reference_id`, `payment_intent`, `amount_total`, `currency`). `stripe listen --latest` would send the newest version. For a live webhook endpoint, pick the same API version as the library.
-  - Paying without a browser: the E2E script pays sessions the same way the Stripe CLI's own `trigger checkout.session.completed` recipe does (a `tok_visa` card on Stripe's test-only confirm endpoint). That endpoint wants the payer email on the payment method, so the script copies it from the session. This is only for tests: the app's code never does this.
+  - Paying without a browser: Claude's API test script pays sessions the same way the Stripe CLI's own `trigger checkout.session.completed` recipe does (a `tok_visa` card on Stripe's test-only confirm endpoint). That endpoint wants the payer email on the payment method, so the script copies it from the session. This is only for tests: the app's code never does this.
 
 ### Slice 6: Real-time chat (Socket.IO, chat only, D-018, D-019) ✅ done (`5014023`)
 
@@ -275,7 +276,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
   7. Optional: approve a contract bigger than your available balance → "Payout on hold"; then fund another with `…0077` and watch it get paid within a minute.
   8. Set `AUTO_RELEASE_MINUTES` back to 10080 (or remove it).
 
-### Slice 8: Cancellation + refunds + disputes + admin panel (the old Slices 8 and 9, merged by D-018; D-021) ✅ built, not committed
+### Slice 8: Cancellation + refunds + disputes + admin panel (the old Slices 8 and 9, merged by D-018; D-021) ✅ done (`9fbd62a`, with the dashboard `ae5fffe`)
 
 - **Goal:**
   - Cancel: either side while AWAITING_FUNDING (no money moves). The freelancer while ACTIVE or DELIVERED (a full refund to the employer's card). An employer who wants out of a funded contract opens a dispute.
@@ -349,14 +350,11 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 - **Checked by Claude:** 5 new Jest tests (329 total), both builds, lint, Prettier. Live API against the real DB for Ravi, Asha and Leo: active count and escrow match the database; admin 403, no login 401. Chrome: Ravi (all 4 steps done, $1,130 in escrow, Fund + Review rows, 2 unread) and Leo (1 of 4 steps, all zeros, "You're all caught up").
 - **How I test:** open the dashboard as `employer@` and `freelancer@`: the numbers match the Contracts, My bids and Payouts pages. Deliver or approve something in another window: the dashboard updates without F5. `freelancer2@`: profile done, Stripe not done.
 
-### Slice 9: Playwright end-to-end test + books check + polish (was Slice 10, D-018)
+### After the MVP: deployment
 
-- **Goal:** a Playwright test of the full happy path. An admin "books check" page that flags any contract that breaks invariant 3 (spec §8). Login rate limiting. A README section on running the end-to-end tests.
-- **After the MVP:** deployment + CI/CD (GitHub Actions). Pick the hosting first, from the 2026-12-10 deployment notes.
-- **How I test:**
-  - The Playwright test passes.
-  - Change an amount by hand in the DB and the contract gets flagged.
-  - 10 fast wrong logins get rate-limited.
+- The MVP ends with Slice 8 (D-023): there is no Slice 9.
+- **Next:** deployment + CI/CD (GitHub Actions). Pick the hosting first, from the 2026-12-10 deployment notes.
+- Before real users: a limit on wrong logins (password guessing, D-023) and the refresh-token question (D-003).
 
 ---
 
@@ -375,7 +373,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 - The job page's right column is no longer sticky: with the bid form it can be taller than the screen, and a sticky column would hide the "Send bid" button.
 - **Closed in Slice 8 (2026-12-14):** the landing page's "Can a project be cancelled?" and dispute texts now match the spec (no cancel requests, no split). The Contracts page's Active tab shows DISPUTED contracts (red badge) next to DELIVERED ones. The admin's dashboard is the real overview (the old "Slice 9" checklist item is gone).
 - A payment that arrives for a contract that is no longer awaiting funding is only **logged** ("refund it") in the backend terminal. Since Slice 8 it should never happen: a cancel first expires the open Checkout Session, and a payment made a moment before the cancel wins (the contract is funded and the cancel answers 409) (D-021, pick 2A). The log line stays as a safety net.
-- **Test data from Claude's E2E run (2026-12-11):** 3 jobs named "[E2E] Slice 5 job A/B/C" by `employer3@`, with bids from `freelancer@` and `freelancer3@`. Contracts A ($450), B ($300.50) and C ($200, paid in Claude's browser check after the D-017 move) are ACTIVE and paid in the Stripe sandbox. Only OPEN jobs can be deleted in the app, so to remove them use Prisma Studio: payments first, then contracts, then the jobs (their bids go with them).
+- **Test data from Claude's API test run (2026-12-11):** 3 jobs titled "[E2E] Slice 5 job A/B/C" (their titles in the database) by `employer3@`, with bids from `freelancer@` and `freelancer3@`. Contracts A ($450), B ($300.50) and C ($200, paid in Claude's browser check after the D-017 move) are ACTIVE and paid in the Stripe sandbox. Only OPEN jobs can be deleted in the app, so to remove them use Prisma Studio: payments first, then contracts, then the jobs (their bids go with them).
 - **Test data from Claude's webhook check and browser test (2026-12-11), all by `employer@` with `freelancer@` (Asha) hired:** "[E2E] Webhook check 1" and "2" ($250 each) and "[Browser test] Escrow checkout page for a SaaS app" ($480) are ACTIVE and paid. "[Browser test] Two bids: hire one, the other is not selected" ($290) is AWAITING_FUNDING on purpose (step 2 of "In progress"); `freelancer3@`'s bid on it is Not selected. Remove them the same way.
 - **Test data from Claude's Slice 7 live run (2026-12-13):** 3 contracts "[Claude test] C1/C2/C3" (Ravi ↔ Asha), all COMPLETED with real test transfers of $270, $720 and $900. Keep them as sample data, or ask Claude to delete the DB rows (the Stripe test transfers stay in Stripe either way).
 - **Test data from Claude's Slice 8 run (2026-12-14):** 23 contracts "[Claude test] S8 …" (Ravi ↔ Asha; 5 of them "S8 UI …" from the browser run), all closed: 18 CANCELLED (12 refunded with real test refunds, 6 never funded) and 5 COMPLETED (real test transfers). 6 disputes, all decided, and 5 chat lines. No money from them is left in escrow. Leo (`freelancer2@`) was suspended and unsuspended (active again). Keep them as sample data, or ask Claude to delete the DB rows (the Stripe test objects stay in Stripe).
@@ -404,6 +402,6 @@ See README "Getting started". Short version: create the DB `freelancehub` in pgA
 ## Branch / last commit
 
 - Branch: `feature`. All slices are committed here (one or more commits per slice, no per-slice branches). `main` is untouched.
-- Last commit: `f11a161 complete setup of payout` (Slice 7). Before it: `78e6bbe` (a merge), `5014023` and `76df3d6` (Slice 6: the same change twice, joined by the merge), `17d2dd1` (the D-017 move), `30a4cd4` (Slice 5).
-- GitHub: `origin/feature` is at `f11a161` (pushed, checked 2026-12-14).
-- Not committed yet: **Slice 8** (all its code, the migration and the tests) and the docs (spec, D-021, flow, design, README and this file), plus the earlier docs update of 2026-12-14 (Slices 6–7 marked done, D-020's due-date note). Commit them together after Harshal's test.
+- Last commit: `1115e31` (product wording, D-022), local only. Before it: `cc04898` (a merge), `ae5fffe` (Slice 8 + the dashboard), `9fbd62a` (Slice 8), `f11a161` (Slice 7), `5014023` (Slice 6), `30a4cd4` (Slice 5).
+- GitHub: `origin/feature` is at `cc04898` (checked 2026-12-17); `1115e31` is not pushed yet.
+- Not committed yet: the 2026-12-17 docs update (the MVP ends with Slice 8, D-023).

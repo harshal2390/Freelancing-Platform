@@ -65,10 +65,11 @@
 
 - Problem: 19 small slices was too many to track.
 - Chosen: The MVP is built in **10 slices** (see handover.md). Standard folder layout and naming rules are written in CLAUDE.md ("Folder structure"). Prettier is used for formatting.
-- Why: Fewer, bigger steps that are still each testable end to end. One naming style makes the code easy to read.
+- Why: Fewer, bigger steps that are still each testable from the UI to the database. One naming style makes the code easy to read.
 - Tradeoff I accept: Each slice is larger and takes longer to review.
 - Revisit if: A slice gets too big to test in one sitting. Then split it.
 - Changed 2026-12-12 (D-018): Slices 8 and 9 were merged, so the MVP has **9 slices**. The old Slice 10 is now Slice 9.
+- Changed 2026-12-17 (D-023): Slice 9 was dropped, so the MVP has **8 slices**.
 
 ## D-008: Libraries for auth, validation, frontend state and forms (2026-12-09)
 
@@ -86,7 +87,7 @@
   - One role per account (Freelancer or Employer). Admins are created by a seed script (Slice 9; Slice 8 since D-018), never through signup.
   - Backend tests **mock Prisma** (no test database).
 - Why: Smaller scope for the MVP. Tests run anywhere without PostgreSQL.
-- Tradeoff I accept: Mocked tests can miss real SQL or constraint bugs. Keep checking new queries by hand (Prisma Studio) and in the Playwright test (Slice 10; Slice 9 since D-018).
+- Tradeoff I accept: Mocked tests can miss real SQL or constraint bugs. Keep checking new queries by hand (Prisma Studio and the browser).
 - Revisit if: A DB bug slips past the mocked tests. Then add a separate test database.
 
 ## D-010: Simpler code structure, axios, toasts and the design system (2026-12-09)
@@ -236,7 +237,7 @@
 - Chosen by Harshal: **B**, and two slices merged:
   - **No notifications at all:** no bell, no `Notification` table, no triggers, and still no email or SMS. People see a change (a new bid, a hire, funding, delivery, a payout) when they open or refresh the page.
   - **Socket.IO is used only for chat** (Slice 6). The details are decided in the Slice 6 plan.
-  - **Slices 8 and 9 merged** into "Slice 8: cancellation + disputes + admin panel". The old Slice 10 (Playwright, books check, polish) is now **Slice 9**, so the MVP has **9 slices** (D-007 said 10).
+  - **Slices 8 and 9 merged** into "Slice 8: cancellation + disputes + admin panel". The old Slice 10 is now **Slice 9**, so the MVP has **9 slices** (D-007 said 10). Slice 9 was dropped later (D-023).
 - Why: a smaller Slice 6 with one real-time feature that is fully understood and tested. The core stays: escrow, the state machine, webhooks, idempotency, real-time chat. The dispute queue is the admin's main job, so disputes and the admin panel fit in one slice.
 - Tradeoff I accept:
   - Nobody is alerted to anything: users open a page to see news.
@@ -314,7 +315,7 @@
      - Options rejected: (B) lock the contract row (`SELECT … FOR UPDATE`) during the Stripe call (a database transaction open during a network call, raw SQL, and a rewrite of D-020's payout code); (C) a time rule only (a race of a few milliseconds stays).
   2. **Cancelling before funding expires the open Checkout Session first** (`stripe.checkout.sessions.expire`), so it can't be paid any more. If Stripe says the session was paid a moment before, the contract is funded instead and the cancel answers 409. D-016's planned automatic refund of a late payment isn't needed; the log line stays. Options rejected: (B) refund a late payment automatically; (C) only log it.
   3. **Refunds keep Stripe's status.** The `REFUND` row is SUCCEEDED, or PENDING when the available balance is too low (Stripe then finishes the card refund by itself). The minute check re-reads pending refunds (`stripe.refunds.retrieve`) and retries a refused one with the next key (FAILED rows, "Refund on hold"), like payouts. Options rejected: (B) a refund webhook (locally it only works while `stripe listen` runs); (C) save it once and never update it.
-  4. **Built in one go** (Harshal's choice; the plan recommended 3 parts with a test and a commit after each), then tested end to end before one commit.
+  4. **Built in one go** (Harshal's choice; the plan recommended 3 parts with a test and a commit after each), then tested as a whole before one commit.
   5. **Admin lists: users and contracts only** (design.md's sidebar). Option rejected: a jobs table (spec §3.12 had one, but the admin has no action on jobs; hired jobs show in the contracts, open jobs on Find work).
 - Defaults (agreed with the plan):
   - **New contract columns:** `cancelled_at` and `cancelled_by_id` (the employer, the freelancer, or the admin who refunded). The job becomes CANCELLED in the same transaction. No cancel reason (the chat exists).
@@ -337,7 +338,7 @@
 - Why: one rule ("claim, then pay") covers every money path with no locks and no new statuses, and it reuses D-020's idempotency keys, FAILED rows and minute check. Expiring the session closes the "paid after cancel" hole at its source. Reading refunds back from Stripe works without the webhook listener.
 - Tradeoff I accept:
   - Once a contract is approved (by the employer or by the auto-release), nobody can cancel or dispute it, even while its payout is on hold.
-  - A CANCELLED contract can wait for its money (refund pending or retried). The books check (Slice 9) must count a PENDING refund as on its way.
+  - A CANCELLED contract can wait for its money (refund pending or retried). Any check of the money must count a PENDING refund as on its way.
   - The admin's view of a disputed chat doesn't update live.
   - A suspended user's open jobs and bids stay visible.
   - A refund that Stripe refuses for good (for example, a charge already refunded by hand in the Stripe Dashboard) is retried every minute, with a FAILED row each time. Don't refund by hand.
@@ -360,3 +361,11 @@
 - Tradeoff I accept: commits pushed before 2026-12-17 still contain the old wording. A squash merge of `feature` into `main` gives `main` one clean commit.
 - Rejected: B (a public site that looks real but runs on test money: a freelancer could do real work for an escrow funded with a test card). C (needs a legal and licensing check and Stripe's live-mode review first).
 - Revisit if: live payments are switched on (D-004).
+
+## D-023: The MVP ends with Slice 8 (2026-12-17)
+
+- Problem: The plan still had a last slice (Slice 9, the old Slice 10 before D-018): automated browser tests, an admin page that checks the books, and a limit on wrong logins.
+- Chosen by Harshal (2026-12-17): **drop Slice 9.** The MVP is Slices 1 to 8 plus the dashboard update. Testing stays as it is: Jest + Supertest with Prisma and Stripe mocked (D-009), the manual checklist (spec §8) and checks in the browser. Next is the deployment.
+- Why: Harshal's scope decision: move on to the deployment with the product as it is.
+- Tradeoff I accept: a broken page is only caught by hand. Login has no limit on wrong passwords, so someone could guess passwords. There is no books page; the admin Overview (money totals) and the Contracts page (every payment with its Stripe id) remain, and Jest covers invariant 3.
+- Revisit if: the deployment (CI with GitHub Actions; a login rate limit before real users), or real users arrive.

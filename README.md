@@ -8,7 +8,7 @@ A freelancing platform where employers post IT projects, freelancers bid, and th
 
 ## Tech stack
 
-React + Vite + Tailwind CSS + shadcn/ui · Redux Toolkit (RTK Query + axios) · Node.js + Express · TypeScript · Prisma 6 · PostgreSQL · Stripe Connect · Socket.IO · Jest + Playwright
+React + Vite + Tailwind CSS + shadcn/ui · Redux Toolkit (RTK Query + axios) · Node.js + Express · TypeScript · Prisma 6 · PostgreSQL · Stripe Connect · Socket.IO · Jest
 
 ## Project structure
 

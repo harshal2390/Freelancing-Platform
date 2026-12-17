@@ -15,7 +15,7 @@ Freelancehub is a platform that connect emplyer and freelancer for project work 
 - Frontend: Redux Toolkit + RTK Query (through one axios instance), react-router, react-hook-form, sonner toasts
 - UI: shadcn/ui (Radix, "Nova" preset, Geist font, lucide icons), emerald accent, light + dark mode (next-themes)
 - Realtime: Socket.IO, for chat only (from Slice 6; no notifications, D-018)
-- Tests: Jest + Supertest with Prisma mocked (backend), Playwright (end-to-end, Slice 9)
+- Tests: Jest + Supertest with Prisma mocked (backend)
 - Formatting: Prettier
 
 ## Commands
