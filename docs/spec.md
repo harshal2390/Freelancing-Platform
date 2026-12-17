@@ -1,8 +1,8 @@
 # FreelanceHub — Product Spec (MVP)
 
-> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014). Stripe onboarding and bid details added 2026-12-11 (D-015). Hiring and escrow funding details added 2026-12-11 (D-016). Notifications removed on 2026-12-12: Socket.IO is for chat only (D-018). Chat details added 2026-12-12 (D-019). Delivery and payout details added 2026-12-13 (D-020). Cancellation, refunds, disputes and the admin panel added 2026-12-14 (D-021).
+> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014). Stripe onboarding and bid details added 2026-12-11 (D-015). Hiring and escrow funding details added 2026-12-11 (D-016). Notifications removed on 2026-12-12: Socket.IO is for chat only (D-018). Chat details added 2026-12-12 (D-019). Delivery and payout details added 2026-12-13 (D-020). Cancellation, refunds, disputes and the admin panel added 2026-12-14 (D-021). Payment environment notice added 2026-12-17 (D-022).
 > Tech stack and decisions: see [decisions.md](decisions.md).
-> Purpose: a working, portfolio-grade prototype that shows real-world engineering (escrow payments, real-time chat, roles) for junior software developer interviews.
+> Purpose: an escrow-protected freelancing marketplace for IT projects. The employer pays up front, the platform holds the money, and the freelancer is paid when the work is approved.
 
 ---
 
@@ -24,9 +24,9 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
 | **Freelancer** | Edit profile, connect Stripe, browse all jobs, bid, chat, mark work as delivered, cancel a contract (refunds the employer), open a dispute                                |
 | **Admin**      | Decide disputes (release or refund), suspend / unsuspend users, view users, jobs and contracts                                                                            |
 
-- **Audience:** IT and tech projects (development, design, etc.). Demo / portfolio product.
-- **Country and money:** **US only, USD only.** Stripe test mode only.
-- **Account checks:** no email verification and no ID/KYC checks. Stripe handles payout identity checks during Stripe Connect onboarding (test mode).
+- **Audience:** IT and tech projects (development, design, etc.).
+- **Country and money:** **US only, USD only.** Payments run on Stripe. Live payments are switched on only after a legal check and Stripe's live-mode review (D-004); until then the platform runs on Stripe test keys and shows a "Test environment" notice (D-022).
+- **Account checks:** no email verification and no ID/KYC checks. Stripe handles payout identity checks during Stripe Connect onboarding.
 - **Cost to users:** free to sign up. The platform earns only from the freelancer fee (§3.7).
 
 ---
@@ -204,7 +204,7 @@ Not in scope: protecting employers from bad freelancers beyond the dispute and r
 - Employers searching for and inviting freelancers directly
 - Blocking contact details in chat
 - Mobile app, video calls, multiple currencies, teams/agencies, subscriptions, AI matching
-- Real money (Stripe test mode only) and chargeback handling
+- Live payments before the legal check and Stripe's live-mode review (D-004), and chargeback handling
 
 ---
 
@@ -234,7 +234,7 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
 ### 6.1 Happy path
 
 1. The employer and the freelancer sign up.
-2. The freelancer completes their profile and connects Stripe (test mode).
+2. The freelancer completes their profile and connects Stripe.
 3. The employer posts a job.
 4. The freelancer browses or searches jobs and submits a bid.
 5. The employer reviews the bids (and the bidders' profiles) and accepts one. A **contract** is created, the other bids are rejected, and the job becomes IN_PROGRESS.
@@ -268,7 +268,7 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
 | E10 | User suspended mid-contract                                              | They can't log in, their open tab logs out and their chat connection closes. The contract stays as it is (the auto-release still runs). The other side can open a dispute, and the admin resolves it. |
 | E11 | Approve and auto-release at the same moment                              | Only one wins: the status changes with a conditional update (`where status = DELIVERED`), and only the request that changed the row pays out.                                                         |
 | E12 | Edit or delete a job that isn't OPEN                                     | Rejected (409).                                                                                                                                                                                       |
-| E13 | Chargebacks / fraud                                                      | Stripe's standard protections. Not handled in the MVP (test mode).                                                                                                                                    |
+| E13 | Chargebacks / fraud                                                      | Stripe's standard protections. Not handled in the MVP.                                                                                                                                                |
 | E14 | Freelancer leaves Stripe onboarding half-way                             | Not payouts ready. The Payouts page shows "Setup not finished" + Continue setup (a new link to the same Stripe account).                                                                              |
 | E15 | Freelancer's Stripe account becomes restricted later                     | The `account.updated` webhook sets payouts ready to false, so they can't place new bids. Their existing bids stay.                                                                                    |
 | E16 | Stripe events arrive late or out of order                                | Possible (Stripe doesn't promise order). The `account.updated` webhook doesn't trust the event: it re-reads the account from Stripe (D-020).                                                          |

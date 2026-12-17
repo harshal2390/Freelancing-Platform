@@ -17,7 +17,7 @@ import { useGetMeQuery } from '@/features/auth/authApi';
 import { formatDate } from '@/features/contracts/contractsApi';
 import { formatCents } from '@/features/jobs/jobsApi';
 import type { ApiError } from '@/lib/axios';
-import { cn } from '@/lib/utils';
+import { cn, isStripeTestMode } from '@/lib/utils';
 import {
   useGetMyPayoutsQuery,
   useRefreshPayoutsStatusMutation,
@@ -210,9 +210,12 @@ export default function PayoutsPage() {
             </div>
           )}
 
-          <p className="border-t pt-4 text-xs text-muted-foreground">
-            Test mode: no real money moves. Use Stripe’s test values on its onboarding pages.
-          </p>
+          {/* Only while the platform runs on Stripe test keys (D-022). */}
+          {isStripeTestMode && (
+            <p className="border-t pt-4 text-xs text-muted-foreground">
+              Test environment: use Stripe’s test values on its onboarding pages.
+            </p>
+          )}
         </CardContent>
       </Card>
 

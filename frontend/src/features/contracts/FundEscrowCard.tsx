@@ -32,17 +32,22 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatCents } from '@/features/jobs/jobsApi';
 import type { ApiError } from '@/lib/axios';
+import { isStripeTestMode, stripePublishableKey } from '@/lib/utils';
 import { useRefreshPaymentMutation, useStartCheckoutMutation, type Contract } from './contractsApi';
 
-const publishableKey: string = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? '';
-
 /**
- * Stripe.js, loaded once, and only with a test key (test mode only, D-004). Importing
+ * Stripe.js, loaded once, and only with a test key until live payments are switched on (D-004). Importing
  * @stripe/stripe-js also loads Stripe's script on every page: Stripe uses it to spot fraud.
  * It's made here, outside any component, because <CheckoutElementsProvider>'s `stripe` prop
  * can't change once it's set (a component would make a new one on every render).
  */
-const stripePromise = publishableKey.startsWith('pk_test_') ? loadStripe(publishableKey) : null;
+const stripePromise = isStripeTestMode ? loadStripe(stripePublishableKey) : null;
+if (!stripePromise) {
+  // For developers only: users just see "Payments are unavailable right now".
+  console.warn(
+    'Stripe is not configured: set VITE_STRIPE_PUBLISHABLE_KEY=pk_test_… in frontend/.env.local',
+  );
+}
 
 /** Stripe's payment form in our colours: light or dark like the app, emerald accents. */
 function getStripeAppearance(theme: string | undefined): Appearance {
@@ -170,8 +175,7 @@ export default function FundEscrowCard({ contract }: { contract: Contract }) {
 
         {!stripePromise ? (
           <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
-            Payments aren’t set up yet: add a Stripe test publishable key
-            (VITE_STRIPE_PUBLISHABLE_KEY=pk_test_…) to frontend/.env.local and restart the app.
+            Payments are unavailable right now. Please try again later.
           </p>
         ) : clientSecret ? (
           // Step 3: the provider loads the session from Stripe and shares it with PaymentForm.
@@ -184,9 +188,11 @@ export default function FundEscrowCard({ contract }: { contract: Contract }) {
           </Button>
         )}
 
-        <p className="text-xs text-muted-foreground">
-          Test mode: no real money moves. Use card 4242 4242 4242 4242, any future date and any CVC.
-        </p>
+        {isStripeTestMode && (
+          <p className="text-xs text-muted-foreground">
+            Test environment: pay with card 4242 4242 4242 4242, any future date and any CVC.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

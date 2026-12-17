@@ -2,10 +2,10 @@
 
 ## D-001: App stack — React + Node/Express (TypeScript) + Prisma 6 (2026-12-09)
 
-- Problem: Pick a stack that handles money safely, supports real-time chat, and shows real backend skills in interviews.
+- Problem: Pick a stack that handles money safely and supports real-time chat.
 - Options: A) MERN (Mongo) / B) React + Express (TypeScript) + PostgreSQL + Socket.IO / C) Next.js + Supabase
 - Chosen: **B**. React + Tailwind frontend, Node + Express backend in TypeScript, an ORM, and Socket.IO for chat. Backend layering is controller → service, with no repository layer.
-- Why: Postgres transactions fit escrow. Building the backend yourself gives real things to talk about in interviews (state machine, webhooks, idempotency).
+- Why: Postgres transactions fit escrow. Owning the backend gives full control over the money logic (state machine, webhooks, idempotency).
 - Tradeoff I accept: More to learn and build than Supabase (SQL, TypeScript, migrations).
 - Revisit if: Progress is far too slow, in which case reconsider Option C.
 - ORM: **Prisma 6** (stable; chosen over Prisma 7 on 2026-12-09).
@@ -45,7 +45,7 @@
 - Chosen: **A**, with the platform's Stripe account set to **US, test mode only**, and USD currency.
 - Why: The only option that holds funds and allows a later release, refund or split. Choosing a US test account avoids India's Connect restrictions.
 - Tradeoff I accept: The app must track who is owed what. Every transfer and refund uses an idempotency key, and webhooks are processed once only.
-- Revisit if: The project ever handles real money. That would need a legal and licensing check plus live-mode review.
+- Revisit if: Live payments are switched on. That needs a legal and licensing check plus Stripe's live-mode review. Until then a "Test environment" notice shows in the app (D-022).
 - Note: freelancer connected accounts should also be US test accounts, to avoid cross-border transfer rules.
 
 ## D-005: Timers — scheduled DB check (2026-12-09)
@@ -65,7 +65,7 @@
 
 - Problem: 19 small slices was too many to track.
 - Chosen: The MVP is built in **10 slices** (see handover.md). Standard folder layout and naming rules are written in CLAUDE.md ("Folder structure"). Prettier is used for formatting.
-- Why: Fewer, bigger steps that are still each testable end to end. One naming style makes the code easy to read in interviews.
+- Why: Fewer, bigger steps that are still each testable end to end. One naming style makes the code easy to read.
 - Tradeoff I accept: Each slice is larger and takes longer to review.
 - Revisit if: A slice gets too big to test in one sitting. Then split it.
 - Changed 2026-12-12 (D-018): Slices 8 and 9 were merged, so the MVP has **9 slices**. The old Slice 10 is now Slice 9.
@@ -98,9 +98,9 @@
   - **Toasts:** sonner.
   - **UI:** shadcn/ui (Radix base, "Nova" preset: Geist font + lucide icons), emerald accent, **light + dark mode** with next-themes (saved in localStorage, no flash on load).
   - The Slice 1 health **page** was removed. The `GET /api/health` endpoint stays.
-  - Landing page: in the MVP, written from landing-page research. Only true product guarantees as proof (no fake logos, stats or reviews), and the footer says it is a Stripe test-mode portfolio project.
+  - Landing page: in the MVP, written from landing-page research. Only true product guarantees as proof (no fake logos, stats or reviews). The footer says payments are processed by Stripe (changed 2026-12-17, D-022).
   - Logged-out visitors can't browse jobs (login required). Post a job = one long page. Messages = an inbox page plus chat on the contract page. Full page plan: `docs/design.md`.
-- Why: Standard, readable structure for interviews. RTK Query keeps caching and loading states while axios gives one clear place for HTTP setup. shadcn/ui gives a modern look while we own the component code.
+- Why: Standard, readable structure. RTK Query keeps caching and loading states while axios gives one clear place for HTTP setup. shadcn/ui gives a modern look while we own the component code.
 - Tradeoff I accept: shadcn adds generated files in `components/ui/` and some dependencies (radix-ui, cn, class-variance-authority, next-themes, lucide-react, tw-animate-css, @fontsource-variable/geist).
 - Revisit if: The bundle grows too big (lazy-load routes).
 
@@ -119,7 +119,7 @@
 
 ## D-012: Simpler MVP scope: spec v2 (2026-12-10)
 
-- Problem: Spec v1 had too many sub-systems (dispute negotiation with splits, cancellation requests, several timers, two-sided fees, uploads) for a junior developer's prototype. It also left 14 questions open.
+- Problem: Spec v1 had too many sub-systems (dispute negotiation with splits, cancellation requests, several timers, two-sided fees, uploads) for a first release. It also left 14 questions open.
 - Options:
   - A) Keep v1 and answer each question when its slice starts.
   - B) Cut to the core (escrow + Stripe + chat + roles + admin disputes) and answer everything now.
@@ -135,7 +135,7 @@
   - **Fee:** only the freelancer pays, 10% (`PLATFORM_FEE_PERCENT`). The platform absorbs Stripe's processing fee.
   - 5 notification triggers (removed by D-018). Text-only chat. No uploads in the MVP (links only). Search by title + skills.
   - No timers except the 7-day auto-release (plus retrying failed payouts in the same check).
-- Why: Fewer states and payment paths mean fewer bugs around money, and code Harshal can fully explain. The interview story stays: escrow, the state machine, webhooks, idempotency, real-time chat.
+- Why: Fewer states and payment paths mean fewer bugs around money, and code the team fully understands. The core stays: escrow, the state machine, webhooks, idempotency, real-time chat.
 - Tradeoff I accept: Less realistic dispute handling (no partial payouts). Employers can't cancel a funded contract on their own. The landing page fee example (5% / 10%) must be changed to "10% freelancer fee" (in Slice 5).
 - Revisit if: The MVP is finished early. Then split payouts or file uploads are the first extras.
 
@@ -170,7 +170,7 @@
   - Old images aren't deleted from Cloudinary (no `publicId` column).
   - Thumbnails are made by Cloudinary URL transforms in a small frontend helper: **`c_pad,b_auto`** = the whole image fits in the box, with the empty space filled by a colour from the image (Harshal didn't want images cropped or zoomed; was `c_fill`).
 - Why: A real, common pattern (direct-to-storage upload with a server signature) with one small backend library, and no file traffic through our server.
-- Tradeoff I accept: Unused images pile up in Cloudinary. The 2 MB limit is only checked in the browser (someone calling Cloudinary directly with a valid signature could upload a bigger image). That's fine for a test-mode prototype.
+- Tradeoff I accept: Unused images pile up in Cloudinary. The 2 MB limit is only checked in the browser (someone calling Cloudinary directly with a valid signature could upload a bigger image). Acceptable for the first release.
 - Revisit if: The free storage fills up (then store `publicId` and delete replaced images), or real users arrive (then use a signed upload preset with a server-side size limit).
 
 ## D-015: Slice 4: Stripe Connect onboarding, webhook base and bids (2026-12-11)
@@ -193,8 +193,8 @@
   - The "You'll receive" preview uses a 10% constant in the frontend. The backend calculates and stores the real fee in Slice 5.
   - Status codes: 403 = about you (role, profile, Stripe), 404 = missing or not yours, 409 = the record's state.
 - Why: Stripe's hosted onboarding keeps identity and bank data away from us. "Insert first, then apply, in one transaction" lets the database refuse duplicates (no check-then-write gap). All of it stays on the documented v1 API that later slices (fund, transfer, refund) also use.
-- Tradeoff I accept: Stripe doesn't promise event order, so an old `account.updated` arriving late could show an out-of-date badge until the next event or a re-check (fine for a prototype). Controller properties are still v1, which Stripe may stop offering to new platforms one day. A new Stripe account may need "Accounts v1" switched on.
-- Revisit if: Stripe blocks v1 for our account (then move to Accounts v2), or real money is ever involved (D-004).
+- Tradeoff I accept: Stripe doesn't promise event order, so an old `account.updated` arriving late could show an out-of-date badge until the next event or a re-check (acceptable for the first release). Controller properties are still v1, which Stripe may stop offering to new platforms one day. A new Stripe account may need "Accounts v1" switched on.
+- Revisit if: Stripe blocks v1 for our account (then move to Accounts v2), or live payments are switched on (D-004).
 - Later (Slice 5): when "Accept bid" exists, Accept and Withdraw must both change a bid only while it is still `PENDING` (conditional update), so they can't both win.
 - Checked after building (2026-12-11, Slice 4 done as `c810cbd`): the platform sandbox is a US account in USD, so D-004's setup holds. One onboarding sends several `account.updated` events (6 in the test), so `processed_stripe_events` gets one row per event, as designed. Whether the webhook should re-read the account from Stripe (event order, E16) is still open: see handover, "Known bugs".
 
@@ -237,7 +237,7 @@
   - **No notifications at all:** no bell, no `Notification` table, no triggers, and still no email or SMS. People see a change (a new bid, a hire, funding, delivery, a payout) when they open or refresh the page.
   - **Socket.IO is used only for chat** (Slice 6). The details are decided in the Slice 6 plan.
   - **Slices 8 and 9 merged** into "Slice 8: cancellation + disputes + admin panel". The old Slice 10 (Playwright, books check, polish) is now **Slice 9**, so the MVP has **9 slices** (D-007 said 10).
-- Why: a smaller Slice 6 with one real-time feature that Harshal can fully own and explain. The interview story stays: escrow, the state machine, webhooks, idempotency, real-time chat. The dispute queue is the admin's main job, so disputes and the admin panel fit in one slice.
+- Why: a smaller Slice 6 with one real-time feature that is fully understood and tested. The core stays: escrow, the state machine, webhooks, idempotency, real-time chat. The dispute queue is the admin's main job, so disputes and the admin panel fit in one slice.
 - Tradeoff I accept:
   - Nobody is alerted to anything: users open a page to see news.
   - `checkout.session.async_payment_failed` stays unhandled. A failed bank payment changes nothing in our DB (E6). The employer sees the contract still "Awaiting funding" and pays again (the checkout endpoint already makes a new session after a failed payment).
@@ -342,3 +342,21 @@
   - A suspended user's open jobs and bids stay visible.
   - A refund that Stripe refuses for good (for example, a charge already refunded by hand in the Stripe Dashboard) is retried every minute, with a FAILED row each time. Don't refund by hand.
 - Revisit if: live mode (then add a refund webhook: it would also catch a refund that fails after Stripe first said it succeeded, which the minute check doesn't see because it re-reads only PENDING refunds), or the admin needs actions on jobs.
+
+## D-022: Product wording and the "Test environment" notice (2026-12-17)
+
+- Problem: Some text in the app (the landing FAQ and footer, the payment card, the payouts page) and in the docs did not read as a product. The repo and the app should read as a product. But the platform still runs on Stripe test keys (D-004), so a deployed site must not let anyone believe real money is held.
+- Options:
+  - A) Product wording everywhere, plus a notice that depends on the environment: a "Test environment" badge in the app header and the test-card hint on the payment card, shown only while the publishable key is a test key (`pk_test_`). With a live key they disappear by themselves.
+  - B) Remove every notice.
+  - C) Remove the notices and allow live keys.
+- Chosen by Harshal: **A** (2026-12-17).
+  - Landing page: the payment FAQ is now "Is my payment secure?" (card details go straight to Stripe, the money is held until approval or refund). The footer says "Payments processed by Stripe".
+  - The payment card's developer message ("add a Stripe test publishable key…") became "Payments are unavailable right now"; the details go to the browser console.
+  - `lib/utils.ts` has `isStripeTestMode` (from `VITE_STRIPE_PUBLISHABLE_KEY`), used by the header badge, the payment card and the hint on the payouts page.
+  - Docs: the spec, the decisions and the README describe the product. Personal notes moved to `docs/learning-notes.md`, which is gitignored (local only). `handover.md` stays in git.
+  - The live-key refusal (D-004) stays.
+- Why: the app reads as a product, and it stays honest while it runs on test keys. The same pattern as Stripe's own Dashboard ("Test mode" only in test mode).
+- Tradeoff I accept: commits pushed before 2026-12-17 still contain the old wording. A squash merge of `feature` into `main` gives `main` one clean commit.
+- Rejected: B (a public site that looks real but runs on test money: a freelancer could do real work for an escrow funded with a test card). C (needs a legal and licensing check and Stripe's live-mode review first).
+- Revisit if: live payments are switched on (D-004).

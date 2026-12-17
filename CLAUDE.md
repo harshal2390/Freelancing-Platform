@@ -9,7 +9,7 @@ Freelancehub is a platform that connect emplyer and freelancer for project work 
 - Backend: Node.js + Express (layers: route -> controller -> service, no repository layer)
 - ORM: Prisma 6
 - Database: PostgreSQL 18 (installed locally, managed with pgAdmin)
-- Payments: Stripe Connect, US test mode (see docs/decisions.md D-004)
+- Payments: Stripe Connect, US / USD; test keys in development (see docs/decisions.md D-004, D-022)
 - Auth: single JWT access token in localStorage (jsonwebtoken + bcryptjs), no refresh token yet
 - Validation: zod (backend)
 - Frontend: Redux Toolkit + RTK Query (through one axios instance), react-router, react-hook-form, sonner toasts

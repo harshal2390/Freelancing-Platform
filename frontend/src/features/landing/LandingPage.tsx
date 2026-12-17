@@ -166,8 +166,8 @@ const FAQS = [
     a: 'Joining is free, and employers pay only the project price. Freelancers pay a 10% fee, taken from the price when the payment is released. Both sides see the exact amounts before anyone commits.',
   },
   {
-    q: 'Is real money involved?',
-    a: 'No. FreelanceHub is a portfolio project. Payments run in Stripe test mode, so you can try the whole flow with test cards and no real money moves.',
+    q: 'Is my payment secure?',
+    a: 'Yes. Card payments are processed by Stripe, and your card details go straight to Stripe: they never touch our servers. The money is held until the work is approved, or refunded if the project is cancelled.',
   },
 ];
 
@@ -714,8 +714,7 @@ function Footer() {
       </div>
       <div className="border-t">
         <p className="mx-auto max-w-6xl px-4 py-6 text-xs text-muted-foreground md:px-6">
-          © {CURRENT_YEAR} FreelanceHub · A portfolio project. Payments run in Stripe test mode and
-          no real money moves.
+          © {CURRENT_YEAR} FreelanceHub · Payments processed by Stripe.
         </p>
       </div>
     </footer>

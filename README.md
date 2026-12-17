@@ -1,6 +1,6 @@
 # FreelanceHub
 
-A freelancing platform where employers post IT projects, freelancers bid, and the employer's payment is held in **escrow** until the work is delivered and approved. This way a freelancer never ends up unpaid after finishing the work. Each contract has a real-time chat. Payments run on Stripe Connect in **test mode** only.
+A freelancing platform where employers post IT projects, freelancers bid, and the employer's payment is held in **escrow** until the work is delivered and approved. This way a freelancer never ends up unpaid after finishing the work. Each contract has a real-time chat, disputes are decided by an admin, and payments run on Stripe Connect.
 
 - Product spec: [docs/spec.md](docs/spec.md)
 - Technical decisions: [docs/decisions.md](docs/decisions.md)
@@ -8,7 +8,7 @@ A freelancing platform where employers post IT projects, freelancers bid, and th
 
 ## Tech stack
 
-React + Vite + Tailwind CSS + shadcn/ui · Redux Toolkit (RTK Query + axios) · Node.js + Express · TypeScript · Prisma 6 · PostgreSQL · Stripe Connect (test mode) · Socket.IO · Jest + Playwright
+React + Vite + Tailwind CSS + shadcn/ui · Redux Toolkit (RTK Query + axios) · Node.js + Express · TypeScript · Prisma 6 · PostgreSQL · Stripe Connect · Socket.IO · Jest + Playwright
 
 ## Project structure
 
@@ -25,7 +25,7 @@ docs/       Spec, decisions, handover, flow
 - Node.js 22+
 - PostgreSQL running locally (port 5432)
 - A free [Cloudinary](https://cloudinary.com) account (profile photos and job images)
-- A [Stripe](https://stripe.com) account in **test mode** (a sandbox) with Connect turned on, and the [Stripe CLI](https://docs.stripe.com/cli/install)
+- A [Stripe](https://stripe.com) account with Connect turned on (use its sandbox / test keys for local development), and the [Stripe CLI](https://docs.stripe.com/cli/install)
 
 ### 1. Create the database
 
@@ -46,7 +46,7 @@ The backend refuses to start until `backend/.env` has:
 
 - `DATABASE_URL` (your Postgres password) and `JWT_SECRET` (at least 32 characters).
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (Cloudinary → Settings → API Keys).
-- `STRIPE_SECRET_KEY`: a **test** key (`sk_test_...`, Stripe Dashboard → Developers → API keys). Any other key is refused, so no real money can move.
+- `STRIPE_SECRET_KEY`: a **test** key (`sk_test_...`, Stripe Dashboard → Developers → API keys). Live keys are refused until live payments are switched on (D-004).
 - `STRIPE_WEBHOOK_SECRET`: the `whsec_...` that `stripe listen` prints (step 4).
 - Optional: `FRONTEND_URL` (default `http://localhost:5173`) and `PLATFORM_FEE_PERCENT` (the freelancer's fee, default `10`).
 
@@ -60,7 +60,7 @@ npm run dev                # http://localhost:5173
 
 Open http://localhost:5173 to see the landing page. Create an account to reach the dashboard.
 
-To pay into escrow, the browser needs Stripe's **publishable** key. Create `frontend/.env.local` with `VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...` (Stripe Dashboard → Developers → API keys, the same sandbox as `STRIPE_SECRET_KEY`), then restart `npm run dev`. Only test keys work. Without it, the contract page shows a "Payments aren't set up yet" note.
+To pay into escrow, the browser needs Stripe's **publishable** key. Create `frontend/.env.local` with `VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...` (Stripe Dashboard → Developers → API keys, the same sandbox as `STRIPE_SECRET_KEY`), then restart `npm run dev`. Only test keys work for now (D-004), and the app then shows a "Test environment" badge (D-022). Without the key, the contract page says payments are unavailable and the browser console says which key is missing.
 
 ### 4. Stripe events (in a third terminal)
 

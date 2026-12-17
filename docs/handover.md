@@ -1,17 +1,17 @@
-# Handover (updated: 2026-12-14)
+# Handover (updated: 2026-12-17)
 
 ## Where we are
 
-Slices 1 to 7 are **done, committed and pushed** on `feature`. Slice 8 is **built and tested by Claude, not committed yet**. The MVP has 9 slices (D-018).
+Slices 1 to 8 and the dashboard update are **done, committed and pushed** on `feature`. **Slice 9** (Playwright end-to-end tests, books check, login rate limit) is next. The MVP has 9 slices (D-018).
 
 - Slice 6 (real-time chat + the Messages inbox, D-019) = `5014023`. The same change also arrived as `76df3d6`; the merge `78e6bbe` joined the two.
 - Slice 7 (deliver → approve → payout + auto-release, D-020) = `f11a161`. Harshal ran his own deliver → approve → paid on 2026-12-13.
-- **Slice 8** (cancel + refunds + disputes + admin panel, D-021) was built in one go on 2026-12-14 and tested end to end by Claude: 324 Jest tests, a live API run with real Stripe test money (187 checks) and a browser run. **Next:** Harshal tests it ("How I test Slice 8") and commits.
-- **Still open:** the quiz on Slices 6, 7 and 8. Harshal takes it later, in another chat.
+- Slice 8 (cancel + refunds + disputes + admin panel, D-021) = `9fbd62a`; `ae5fffe` has Slice 8 plus the dashboard update. The merge `cc04898` joined the two.
+- Product wording (2026-12-17, D-022): the app and the docs read as a product; a "Test environment" notice shows while Stripe test keys are used.
 
 ## Done
 
-- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-021 → `docs/decisions.md`.
+- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-022 → `docs/decisions.md`.
 - **Slice 1 (done, tested by Harshal, 2026-12-09):**
   - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
   - Frontend: Vite + React 19 + Tailwind 4, `/api` proxy to the backend. (The status page was removed in Slice 2; `GET /api/health` stays.)
@@ -22,22 +22,21 @@ Slices 1 to 7 are **done, committed and pushed** on `feature`. Slice 8 is **buil
 - **Slice 3 (done, committed as `775be9e`, 2026-12-10):** profiles with a photo, jobs with a cover image in a grid, Cloudinary signed uploads (D-013, D-014). Details under "Next up".
 - **Slice 4 (done, committed as `c810cbd`, 2026-12-11):** Stripe Connect onboarding + webhook base, bids + bidder profiles (D-015). Backend 90 tests. Details under "Next up".
   - Found out while testing: Stripe accepts a US connected account with only the `transfers` capability (no `card_payments`). The platform sandbox is a US account in USD (checked with the API on 2026-12-11).
-  - The webhook's 400s are fixed: the Stripe CLI now runs with the sandbox key, and `STRIPE_WEBHOOK_SECRET` is the secret that this `stripe listen` prints. One onboarding then gave 6 `account.updated` events, all `[200]`, and 6 rows in `processed_stripe_events` (correct, see "Known bugs").
+  - The webhook's 400s are fixed: the Stripe CLI now runs with the sandbox key, and `STRIPE_WEBHOOK_SECRET` is the secret that this `stripe listen` prints. One onboarding then gave 6 `account.updated` events, all `[200]`, and 6 rows in `processed_stripe_events` (correct, see "Known issues").
 - **Slice 5 (done, committed as `30a4cd4`, 2026-12-11):** hire → contract → fund escrow with the Stripe Payment Element (D-016). Backend 123 tests, a live end-to-end run with real Stripe test payments, and a browser run (the happy path by Harshal, the other paths by Claude). Details under "Next up".
 - **After Slice 5 (2026-12-11, committed as `17d2dd1`):** the Fund escrow card and Stripe's payment form moved into `features/contracts/FundEscrowCard.tsx`, with flow comments (D-017). No behaviour change.
-- **Slice 4–5 quiz (2026-12-12):** done. The gaps are under "Known bugs".
 - **Plan change (2026-12-12, D-018):** no notifications (no bell, no `Notification` table); Socket.IO is only for chat (Slice 6); Slices 8 and 9 merged, so the old Slice 10 is now Slice 9. Updated: spec, flow, design, decisions, CLAUDE.md (stack line) and this file. Committed with Slice 6.
 - **Slice 6 (done, committed as `5014023`, 2026-12-13):** real-time chat on the contract page and the Messages inbox with unread counts (D-019). Details under "Next up".
 - **Slice 7 (done, committed as `f11a161`, 2026-12-13):** deliver → approve → payout, auto-release, payouts list (D-020). Details under "Next up".
-- **Slice 8 (built 2026-12-14, not committed):** cancel + refunds, disputes, the admin panel (D-021). Details under "Next up".
+- **Slice 8 (done, committed as `9fbd62a`, and with the dashboard as `ae5fffe`, 2026-12-14):** cancel + refunds, disputes, the admin panel (D-021), plus the dashboard update. Details under "Next up".
+- **Product wording (2026-12-17, D-022):** product wording on the landing page, the payment card, the payouts page and in the docs; added an environment-based "Test environment" notice.
 - Design plan for all pages → `docs/design.md`.
 
 ## In progress (exact next step)
 
-**Slice 8 is built and tested by Claude (2026-12-14); waiting for Harshal's own test and the commit.** Follow "How I test Slice 8" in the Slice 8 section, then commit the code and the docs together. After that: the quiz, then Slice 9.
+**Slice 9 (2026-12-17):** see the Slice 9 section. After Slice 9: plan the deployment (hosting, CI/CD).
 
 - **4 small UI points** from the Slice 8 browser run are not fixed (wording and labels, listed under "Found out" in the Slice 8 section). Harshal decides: fix them as a separate small task, or leave them.
-- **Quiz on Slices 6, 7 and 8:** later, in another chat. The `/slice-quiz` skill folder (`.claude/skills/slice-quiz/`) isn't in the project any more (checked 2026-12-14; it was never committed). In a new chat, ask "quiz me on Slices 6, 7 and 8" (the learning gaps under "Known bugs" are the starting point), or ask Claude to create the skill again.
 - **Long-word chat bug:** Harshal chose not to fix it now (2026-12-13). It stays open under "Found out" in the Slice 6 section.
 - Not recorded as done yet: re-check the webhook in your own terminals. Start the listener with the **quoted** command from the README (stop an old one with Ctrl+C first), then fund "[Browser test] Two bids: hire one, the other is not selected" as `employer@` (left Awaiting funding on purpose). The listener must show `checkout.session.completed` → `[200]`.
 
@@ -352,7 +351,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 
 ### Slice 9: Playwright end-to-end test + books check + polish (was Slice 10, D-018)
 
-- **Goal:** a Playwright test of the full happy path. An admin "books check" page that flags any contract that breaks invariant 3 (spec §8). Login rate limiting. A README demo script.
+- **Goal:** a Playwright test of the full happy path. An admin "books check" page that flags any contract that breaks invariant 3 (spec §8). Login rate limiting. A README section on running the end-to-end tests.
 - **After the MVP:** deployment + CI/CD (GitHub Actions). Pick the hosting first, from the 2026-12-10 deployment notes.
 - **How I test:**
   - The Playwright test passes.
@@ -361,30 +360,8 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 
 ---
 
-## Known bugs / things I don't understand yet
+## Known issues
 
-- **Learning gaps from the Slice 2 quiz (2026-12-09), to review:**
-  - Why login compares against a dummy hash and gives one message: to stop **user enumeration** by message or by timing.
-  - The frontend expiry chain: `axiosBaseQuery` gets a 401 → `loggedOut` → listener in `store.ts` clears localStorage and the RTK cache → `ProtectedRoute` redirects to `/login`.
-  - Why there's no logout API: a stateless JWT means the server stores nothing to revoke. One is needed once refresh tokens or a token blocklist exist.
-- **Learning gaps from the Slice 3 quiz (2026-12-10), to review:**
-  - Cloudinary uses a **signature** (made from the upload settings + the secret), not a pre-signed URL (that's the S3 name for a similar idea). The thumbnail helper only changes how an image is _shown_. We save the original `secure_url`.
-  - The `res.cloudinary.com/<our cloud>/` check is about **which URL we store**. Without it, anyone could save a link to their own server (for example a tracking pixel that logs every viewer's IP).
-  - `fetch` instead of axios: our axios interceptor **automatically adds our login token**, so axios would send it to Cloudinary.
-  - Without `validateIdParam`, `/jobs/abc` → Postgres can't turn "abc" into a uuid → Prisma throws → our error handler answers **500**.
-  - 404 (not 403) for someone else's job = don't reveal that it exists. 409 Conflict = the request is valid, but the job's current state doesn't allow it.
-  - Check-then-write has a small gap. That's fine for jobs, but money (Slice 7) needs a one-step conditional update.
-- **Learning check during Slice 4 planning (2026-12-11), to review:**
-  - Q1 (why wait for the webhook instead of trusting the "payment successful" page): correct.
-  - Q2 (is coming back from Stripe onboarding proof that it's finished?): half. It's not proof, but the webhook isn't the only way to know: the backend can also **ask Stripe** (`accounts.retrieve`), which is what "Check again" does.
-  - Q3 (the three money moves) was skipped: **charge** (the employer's card → the platform balance; this is the escrow), **transfer** (platform → the freelancer's Stripe account, price − 10%), **payout** (Stripe → the freelancer's bank, done by Stripe).
-  - Asked after testing: why 6 rows for one onboarding? Stripe sends `account.updated` for **every change** on the account, and each event has its own id. `processed_stripe_events` answers "which events did I already apply?" (one row per event: the **idempotent consumer** pattern). The current state lives in `freelancer_profiles.payouts_ready` (one row per freelancer).
-- **Learning gaps from the Slice 4–5 quiz (2026-12-12), to review:**
-  - The money moves (2nd time missed): the **charge** is from the employer's card, not the freelancer's. The **payout** (Stripe → the freelancer's bank) is done by Stripe.
-  - "Payouts ready" (`refresh-status` + `account.updated`) is about freelancer onboarding, not about contract funding.
-  - A transaction gives all-or-nothing. It does **not** stop check-then-write races under Postgres's default isolation (READ COMMITTED), but a conditional update does.
-  - The page shows "Escrow funded" because of the RTK Query tag refetch, not because of `refreshPayment`'s return value.
-  - Status codes (400/401/403/404/409/500) and the raw-body signature reason.
 - `npm audit` in the backend shows 4 "high" issues inside **Prisma 6's CLI tooling** (`effect`, `deepmerge-ts`). The fix is Prisma 7, which we chose not to use. They're not in our request code. Re-check when upgrading.
 - `npm audit` also shows "moderate" issues in Jest's dev-only dependencies (`minimatch`). These are dev tools only.
 - The backend uses TypeScript 5.9 because `ts-jest` doesn't support TypeScript 7 yet. The frontend uses TypeScript 7 from the Vite template.
@@ -400,8 +377,8 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 - A payment that arrives for a contract that is no longer awaiting funding is only **logged** ("refund it") in the backend terminal. Since Slice 8 it should never happen: a cancel first expires the open Checkout Session, and a payment made a moment before the cancel wins (the contract is funded and the cancel answers 409) (D-021, pick 2A). The log line stays as a safety net.
 - **Test data from Claude's E2E run (2026-12-11):** 3 jobs named "[E2E] Slice 5 job A/B/C" by `employer3@`, with bids from `freelancer@` and `freelancer3@`. Contracts A ($450), B ($300.50) and C ($200, paid in Claude's browser check after the D-017 move) are ACTIVE and paid in the Stripe sandbox. Only OPEN jobs can be deleted in the app, so to remove them use Prisma Studio: payments first, then contracts, then the jobs (their bids go with them).
 - **Test data from Claude's webhook check and browser test (2026-12-11), all by `employer@` with `freelancer@` (Asha) hired:** "[E2E] Webhook check 1" and "2" ($250 each) and "[Browser test] Escrow checkout page for a SaaS app" ($480) are ACTIVE and paid. "[Browser test] Two bids: hire one, the other is not selected" ($290) is AWAITING_FUNDING on purpose (step 2 of "In progress"); `freelancer3@`'s bid on it is Not selected. Remove them the same way.
-- **Test data from Claude's Slice 7 live run (2026-12-13):** 3 contracts "[Claude test] C1/C2/C3" (Ravi ↔ Asha), all COMPLETED with real test transfers of $270, $720 and $900. Keep them as demo data, or ask Claude to delete the DB rows (the Stripe test transfers stay in Stripe either way).
-- **Test data from Claude's Slice 8 run (2026-12-14):** 23 contracts "[Claude test] S8 …" (Ravi ↔ Asha; 5 of them "S8 UI …" from the browser run), all closed: 18 CANCELLED (12 refunded with real test refunds, 6 never funded) and 5 COMPLETED (real test transfers). 6 disputes, all decided, and 5 chat lines. No money from them is left in escrow. Leo (`freelancer2@`) was suspended and unsuspended (active again). Keep them as demo data, or ask Claude to delete the DB rows (the Stripe test objects stay in Stripe).
+- **Test data from Claude's Slice 7 live run (2026-12-13):** 3 contracts "[Claude test] C1/C2/C3" (Ravi ↔ Asha), all COMPLETED with real test transfers of $270, $720 and $900. Keep them as sample data, or ask Claude to delete the DB rows (the Stripe test transfers stay in Stripe either way).
+- **Test data from Claude's Slice 8 run (2026-12-14):** 23 contracts "[Claude test] S8 …" (Ravi ↔ Asha; 5 of them "S8 UI …" from the browser run), all closed: 18 CANCELLED (12 refunded with real test refunds, 6 never funded) and 5 COMPLETED (real test transfers). 6 disputes, all decided, and 5 chat lines. No money from them is left in escrow. Leo (`freelancer2@`) was suspended and unsuspended (active again). Keep them as sample data, or ask Claude to delete the DB rows (the Stripe test objects stay in Stripe).
 - **The startup log can lie (found 2026-12-11, not fixed yet):** `server.ts` prints "Server listening…" inside the `listen` callback, but Express 5 also calls that callback when listening **fails**, with the error (checked in Express 5.3.0's code and by a test). On a busy port, for example a second `npm run dev`, it prints "listening" and then exits quietly with code 0. Fix: in the callback, if there is an error, print it and exit with code 1. A separate small bug fix (waits for Harshal's go).
 - **Small UX points from the browser test (2026-12-11), not fixed:**
   - The Contracts page always opens on "Awaiting funding", even when that tab is empty and there are Active contracts. Idea: open the first tab that has contracts, or show a count on each tab.
