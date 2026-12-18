@@ -1,17 +1,18 @@
-# Handover (updated: 2026-12-17)
+# Handover (updated: 2026-12-18)
 
 ## Where we are
 
-Slices 1 to 8 and the dashboard update are **done, committed and pushed** on `feature`. That completes the MVP: it ends with Slice 8 (D-023). **Next: plan the deployment.**
+Slices 1 to 8 and the dashboard update are done (the MVP, D-023), and the app is **live** (D-024, 2026-12-18): https://freelancing-platform-bay.vercel.app (frontend on Vercel), https://freelancehub-api-9tch.onrender.com (backend on Render), PostgreSQL on Neon, Stripe in test mode. All free tiers. `main` is the live branch.
 
 - Slice 6 (real-time chat + the Messages inbox, D-019) = `5014023`. The same change also arrived as `76df3d6`; the merge `78e6bbe` joined the two.
 - Slice 7 (deliver → approve → payout + auto-release, D-020) = `f11a161`. Harshal ran his own deliver → approve → paid on 2026-12-13.
 - Slice 8 (cancel + refunds + disputes + admin panel, D-021) = `9fbd62a`; `ae5fffe` has Slice 8 plus the dashboard update. The merge `cc04898` joined the two.
 - Product wording (2026-12-17, D-022): the app and the docs read as a product; a "Test environment" notice shows while Stripe test keys are used.
+- Deployment (2026-12-17/18, D-024): `3536aa6` (the startup bug fix) and `ebec604` (CORS, the second webhook secret, the admin script, the frontend's live settings), merged into `main` (`3f10832`). The steps are in the README, "Deployment".
 
 ## Done
 
-- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-023 → `docs/decisions.md`.
+- Product spec → `docs/spec.md` (v2, 2026-12-10; hiring and funding details added 2026-12-11; notifications removed and chat details added 2026-12-12). Decisions D-001 to D-024 → `docs/decisions.md`.
 - **Slice 1 (done, tested by Harshal, 2026-12-09):**
   - Backend: Express 5 + TypeScript + Prisma 6, `GET /api/health`, JSON 404 / 400 / 500 errors, 3 Jest tests.
   - Frontend: Vite + React 19 + Tailwind 4, `/api` proxy to the backend. (The status page was removed in Slice 2; `GET /api/health` stays.)
@@ -31,11 +32,16 @@ Slices 1 to 8 and the dashboard update are **done, committed and pushed** on `fe
 - **Slice 8 (done, committed as `9fbd62a`, and with the dashboard as `ae5fffe`, 2026-12-14):** cancel + refunds, disputes, the admin panel (D-021), plus the dashboard update. Details under "Next up".
 - **Product wording (2026-12-17, D-022):** product wording on the landing page, the payment card, the payouts page and in the docs; added an environment-based "Test environment" notice.
 - **MVP scope (2026-12-17, D-023):** the planned Slice 9 was dropped. The MVP ends with Slice 8; next is the deployment.
+- **Deployment (2026-12-18, D-024):** live on Vercel + Render + Neon, free tiers, no Docker, no CI. Details under "Deployment" below.
 - Design plan for all pages → `docs/design.md`.
 
 ## In progress (exact next step)
 
-**Next (2026-12-17):** plan the deployment (hosting, CI/CD with GitHub Actions). The MVP ends with Slice 8 (D-023).
+**Next (2026-12-18):** nothing is in progress. The app is live (D-024). Open choices for Harshal:
+
+- **The live admin password is short** (the same short password as the demo accounts, Harshal's choice on 2026-12-18; not in git). Before real users: run `npm run db:create-admin` again for the admin with a long password (it updates an existing admin), and add a limit on wrong logins (D-023).
+- **Check the Neon password was changed** after it showed up in a chat on 2026-12-18 (Neon → Roles → Reset password, then `DATABASE_URL` on Render).
+- Not tried yet on the live site: waking Render after 15 quiet minutes (the first page should take about a minute and work).
 
 - **4 small UI points** from the Slice 8 browser run are not fixed (wording and labels, listed under "Found out" in the Slice 8 section). Harshal decides: fix them as a separate small task, or leave them.
 - **Long-word chat bug:** Harshal chose not to fix it now (2026-12-13). It stays open under "Found out" in the Slice 6 section.
@@ -350,11 +356,23 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 - **Checked by Claude:** 5 new Jest tests (329 total), both builds, lint, Prettier. Live API against the real DB for Ravi, Asha and Leo: active count and escrow match the database; admin 403, no login 401. Chrome: Ravi (all 4 steps done, $1,130 in escrow, Fund + Review rows, 2 unread) and Leo (1 of 4 steps, all zeros, "You're all caught up").
 - **How I test:** open the dashboard as `employer@` and `freelancer@`: the numbers match the Contracts, My bids and Payouts pages. Deliver or approve something in another window: the dashboard updates without F5. `freelancer2@`: profile done, Stripe not done.
 
-### After the MVP: deployment
+### Deployment (D-024) ✅ live 2026-12-18
 
-- The MVP ends with Slice 8 (D-023): there is no Slice 9.
-- **Next:** deployment + CI/CD (GitHub Actions). Pick the hosting first, from the 2026-12-10 deployment notes.
-- Before real users: a limit on wrong logins (password guessing, D-023) and the refresh-token question (D-003).
+- **Where:** frontend https://freelancing-platform-bay.vercel.app (Vercel), backend https://freelancehub-api-9tch.onrender.com (Render, free, Virginia), PostgreSQL on Neon (free, AWS US East 1), Stripe sandbox "project sandbox" (test mode). Vercel and Render deploy every push to `main`. Setup steps: README, "Deployment".
+- **Code changes:** `server.ts` exits with code 1 when `listen` fails (`3536aa6`). Then (`ebec604`): CORS for `FRONTEND_URL` in `app.ts` and `lib/socket.ts` (the `cors` package); the optional `STRIPE_CONNECT_WEBHOOK_SECRET`, tried after `STRIPE_WEBHOOK_SECRET` in `verifyStripeEvent` (`stripe.service.ts`); `prisma/create-admin.ts` + `npm run db:create-admin`; `engines` (Node 22+); the frontend's `VITE_SOCKET_URL`, a 70 s axios timeout and `frontend/vercel.json`. Backend tests: 333 (4 new: the second secret accepted, an unknown secret refused, CORS for our site and not for another).
+- **Stripe:** two webhook endpoints to `/api/stripe/webhook`: "Your account" (`checkout.session.completed`, `checkout.session.async_payment_succeeded`) and "Connected accounts" (`account.updated`), each with its own secret on Render. API version `2026-11-18.preview` (the library uses `.endive`; the fields we read are the same). Local development still uses one `stripe listen` secret.
+- **Live check (2026-12-18, Claude, Harshal watching in Chrome):** health, CORS from the Vercel domain, a refresh on `/contracts/abc`, the seed admin refused. Stripe onboarding (Harshal) → Payouts ready, 6 `account.updated` delivered to endpoint 2 with nothing left to retry. Bid → hire → payment with `…0077` (Harshal) → ACTIVE, `checkout.session.completed` delivered to endpoint 1. A chat message reached the other side's open page without a refresh (the socket works across the two domains). Deliver → approve → COMPLETED and a $225 Stripe transfer. Access: 403 / 401 / 403. No console errors. Not triggerable with cards: `async_payment_succeeded` (bank payments only; same code as `completed`).
+- **Demo data on the live site (2026-12-18, Harshal's request; D-024 pick 5 changed):** created through the live API by a script in Claude's temp folder (not in the repo), payments with Stripe's test token `tok_bypassPending` (the money is available at once). All accounts share one demo password, which Harshal has (not in git).
+  - Employers: Ravi Kumar (Kumar Digital, `live.employer.210476@example.com`), Maya Chen (Northwind Labs, `maya.chen@example.com`), Daniel Ortiz (Brightpath Health, `daniel.ortiz@example.com`). Freelancers: Asha Patel (`live.freelancer.210476@example.com`) and Leo Martins (`leo.martins@example.com`), both with Stripe connected; Priya Shah (`priya.shah@example.com`, complete profile, no Stripe: she sees the "connect Stripe to bid" checklist). Admin: `admin@mail.com`.
+  - 6 open jobs with 4 pending bids, and "not selected" bids on the hired jobs.
+  - Contracts: 2 COMPLETED ($250 Ravi↔Asha, $600 Maya↔Leo), ACTIVE with chat ($800 Daniel↔Asha), DELIVERED waiting for approval ($450 Maya↔Asha; it auto-releases on 2026-12-25), DISPUTED in the admin queue ($350 Ravi↔Leo), AWAITING_FUNDING ($300 Daniel↔Leo), CANCELLED by the freelancer and refunded ($200 Ravi↔Asha).
+  - Admin overview after it: $1,600 in escrow, $765 paid out, $200 refunded, $85 fees, 1 open dispute. The books add up.
+- **Found out (2026-12-18):**
+  - `npx prisma …` from the repo root downloads Prisma 7 and can't find the schema. Run Prisma in `backend/` (`npx --no-install prisma …`).
+  - The seed once ran on Neon by mistake, so its public-password accounts were live. Fixed: `npx --no-install prisma migrate reset --skip-seed --force`, then `db:create-admin`. Without `--skip-seed`, `reset` runs the seed again.
+  - Stripe's API doesn't show which endpoint is "Connected accounts"; an `account.updated` with `pending_webhooks: 0` proved it. Connected-account events are listed under that account (`Stripe-Account` header), not in the platform's event list.
+  - The Stripe MCP still points at the account "project", not the sandbox; checks went through Stripe's API with the sandbox key.
+- Before real users: a limit on wrong logins (D-023), the refresh-token question (D-003), a long admin password, and a paid always-on plan if the sleep is a problem.
 
 ---
 
@@ -377,7 +395,7 @@ Every slice follows spec v2 (`docs/spec.md`, D-012). File names follow CLAUDE.md
 - **Test data from Claude's webhook check and browser test (2026-12-11), all by `employer@` with `freelancer@` (Asha) hired:** "[E2E] Webhook check 1" and "2" ($250 each) and "[Browser test] Escrow checkout page for a SaaS app" ($480) are ACTIVE and paid. "[Browser test] Two bids: hire one, the other is not selected" ($290) is AWAITING_FUNDING on purpose (step 2 of "In progress"); `freelancer3@`'s bid on it is Not selected. Remove them the same way.
 - **Test data from Claude's Slice 7 live run (2026-12-13):** 3 contracts "[Claude test] C1/C2/C3" (Ravi ↔ Asha), all COMPLETED with real test transfers of $270, $720 and $900. Keep them as sample data, or ask Claude to delete the DB rows (the Stripe test transfers stay in Stripe either way).
 - **Test data from Claude's Slice 8 run (2026-12-14):** 23 contracts "[Claude test] S8 …" (Ravi ↔ Asha; 5 of them "S8 UI …" from the browser run), all closed: 18 CANCELLED (12 refunded with real test refunds, 6 never funded) and 5 COMPLETED (real test transfers). 6 disputes, all decided, and 5 chat lines. No money from them is left in escrow. Leo (`freelancer2@`) was suspended and unsuspended (active again). Keep them as sample data, or ask Claude to delete the DB rows (the Stripe test objects stay in Stripe).
-- **The startup log can lie (found 2026-12-11, not fixed yet):** `server.ts` prints "Server listening…" inside the `listen` callback, but Express 5 also calls that callback when listening **fails**, with the error (checked in Express 5.3.0's code and by a test). On a busy port, for example a second `npm run dev`, it prints "listening" and then exits quietly with code 0. Fix: in the callback, if there is an error, print it and exit with code 1. A separate small bug fix (waits for Harshal's go).
+- **Closed (2026-12-17, `3536aa6`): the startup log could lie.** Was: `server.ts` prints "Server listening…" inside the `listen` callback, but Express 5 also calls that callback when listening **fails**, with the error (checked in Express 5.3.0's code and by a test). On a busy port, for example a second `npm run dev`, it prints "listening" and then exits quietly with code 0. Fix: in the callback, if there is an error, print it and exit with code 1. A separate small bug fix (waits for Harshal's go).
 - **Small UX points from the browser test (2026-12-11), not fixed:**
   - The Contracts page always opens on "Awaiting funding", even when that tab is empty and there are Active contracts. Idea: open the first tab that has contracts, or show a count on each tab.
   - On the employer's own job page and its bids page, the sidebar highlights "Browse jobs", not "My jobs" (both URLs start with `/jobs/`).
@@ -401,7 +419,6 @@ See README "Getting started". Short version: create the DB `freelancehub` in pgA
 
 ## Branch / last commit
 
-- Branch: `feature`. All slices are committed here (one or more commits per slice, no per-slice branches). `main` is untouched.
-- Last commit: `1115e31` (product wording, D-022), local only. Before it: `cc04898` (a merge), `ae5fffe` (Slice 8 + the dashboard), `9fbd62a` (Slice 8), `f11a161` (Slice 7), `5014023` (Slice 6), `30a4cd4` (Slice 5).
-- GitHub: `origin/feature` is at `cc04898` (checked 2026-12-17); `1115e31` is not pushed yet.
-- Not committed yet: the 2026-12-17 docs update (the MVP ends with Slice 8, D-023).
+- Branch: `feature` for work; `main` is the live branch (Vercel and Render deploy it). `feature` was merged into `main` with PRs (#1, #2 = `3f10832`).
+- Last commits on `feature`: `ebec604` (deployment setup), `3536aa6` (the startup bug fix), `7a7a05e` (docs), `1115e31` (product wording, D-022).
+- Not committed yet: the 2026-12-18 docs update (D-024, README "Deployment", this file, CLAUDE.md, flow, spec).

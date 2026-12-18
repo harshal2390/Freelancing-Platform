@@ -17,6 +17,7 @@ Freelancehub is a platform that connect emplyer and freelancer for project work 
 - Realtime: Socket.IO, for chat only (from Slice 6; no notifications, D-018)
 - Tests: Jest + Supertest with Prisma mocked (backend)
 - Formatting: Prettier
+- Hosting (live, free tiers, D-024): frontend on Vercel, backend on Render, PostgreSQL on Neon, Stripe sandbox (test mode). `main` deploys. No Docker, no CI
 
 ## Commands
 
@@ -28,7 +29,8 @@ Run backend and frontend in two separate terminals.
 - Type-check / build: `npm run build` in each folder
 - Format: `npm run format` in each folder
 - Prisma: `npx prisma migrate dev` (apply schema changes), `npx prisma studio` (browse data)
-- Test users: `npm run db:seed` (backend). Password `Password123!` for `employer@`, `freelancer@`, `admin@freelancehub.test`
+- Test users: `npm run db:seed` (backend, local database only). Password `Password123!` for `employer@`, `freelancer@`, `admin@freelancehub.test`
+- Live database: run Prisma in `backend/` with `npx --no-install prisma migrate deploy`; admins come from `npm run db:create-admin`. Never the seed (README, Deployment)
 
 ## Folder structure
 

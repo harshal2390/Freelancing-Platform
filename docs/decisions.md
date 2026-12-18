@@ -369,3 +369,33 @@
 - Why: Harshal's scope decision: move on to the deployment with the product as it is.
 - Tradeoff I accept: a broken page is only caught by hand. Login has no limit on wrong passwords, so someone could guess passwords. There is no books page; the admin Overview (money totals) and the Contracts page (every payment with its Stripe id) remain, and Jest covers invariant 3.
 - Revisit if: the deployment (CI with GitHub Actions; a login rate limit before real users), or real users arrive.
+
+## D-024: Deployment: Vercel + Render + Neon, free tiers, no Docker (2026-12-17, live 2026-12-18)
+
+- Problem: Put the MVP online. The backend needs an always-on process (the minute check for auto-release, payouts and refunds, D-005, D-020) and WebSockets (chat, D-019), and must run as **one** instance (the minute check and the socket rooms live in one process). Budget: **free tiers only**.
+- Options:
+  - A) One Render service that also serves the built React app (same address, no CORS).
+  - B) Split: the frontend on Vercel, the backend on Render, PostgreSQL on Neon.
+  - C) A VPS (or AWS Lightsail / EC2) with Docker Compose (Caddy + backend + Postgres with a volume).
+  - Also looked at: AWS, Azure, Google Cloud. Serverless functions can't run the minute check or Socket.IO; App Runner is closed to new customers; Cloud Run and Azure App Service need paid always-on settings; their free offers are mostly credits that expire.
+- Chosen by Harshal: **B, without Docker**, all on free tiers, Stripe still in **test mode** (D-004, D-022). No CI for now (GitHub Actions was dropped from the plan).
+  - Frontend: **Vercel** (root `frontend`, branch `main`). `frontend/vercel.json` sends every path to `index.html`, so a refresh on `/contracts/:id` works. `VITE_API_BASE_URL`, `VITE_SOCKET_URL` and `VITE_STRIPE_PUBLISHABLE_KEY` are set in Vercel and baked in at build time.
+  - Backend: **Render** web service, free plan, Virginia, root `backend`, branch `main`. Build `npm ci --include=dev && npx prisma migrate deploy && npm run build` (the free plan has no pre-deploy step; `--include=dev` because `NODE_ENV=production` would skip TypeScript and the Prisma CLI). Start `npm start`. Health check `/api/health`.
+  - Database: **Neon** free, AWS US East 1 (next to Render), the direct (not pooled) connection string with `sslmode=require`.
+- Decisions inside the plan (Harshal: "go with recommended"):
+  1. Render's free plan sleeps after 15 minutes without traffic and takes about a minute to wake: the frontend's axios timeout is **70 s** (was 15 s), so the first call after a sleep waits instead of failing.
+  2. **CORS** with the `cors` package (already installed as a dependency of Socket.IO), for Express and Socket.IO. The only allowed origin is `FRONTEND_URL` (no new setting). No cookies are involved: the token is a header (D-003).
+  3. **Two Stripe webhook secrets.** Stripe sends our events from two scopes, so the live site has two endpoints, each with its own secret: "Your account" (`checkout.session.completed`, `checkout.session.async_payment_succeeded`) → `STRIPE_WEBHOOK_SECRET`, and "Connected accounts" (`account.updated`) → the new optional `STRIPE_CONNECT_WEBHOOK_SECRET`. The webhook tries both. Locally `stripe listen` still forwards everything with one secret.
+  4. **The first admin** comes from `npm run db:create-admin` (`prisma/create-admin.ts`), run from a laptop with the database URL set in that terminal only. The seed never runs on the live database (D-011).
+  5. The live database **started empty**. Changed on 2026-12-18 (Harshal): demo accounts, jobs, bids and contracts in every state were added through the live API, with real Stripe sandbox payments, so the live site shows the whole product. Their password is not in git.
+  6. **`main` is the live branch.** `feature` was merged into `main` with a PR; Vercel and Render deploy each push to `main`.
+  - Also: `server.ts` now exits with code 1 when listening fails (it used to print "Server listening" on a busy port), so Render sees a failed start.
+- Why: the frontend loads instantly from Vercel even while Render sleeps; Neon's free database doesn't expire (Render's free Postgres is deleted after 30 days); the code needs only small changes; nothing costs money.
+- Tradeoff I accept:
+  - The first request after 15 quiet minutes takes about a minute. While Render sleeps the minute check doesn't run, so payouts, refunds and auto-releases happen late (never lost: the check pays whatever is due when it wakes).
+  - Two addresses mean CORS and two deploys to keep in step. `FRONTEND_URL` must be the Vercel production domain exactly (`https`, no slash at the end); Vercel's per-deploy preview URLs can't call the API.
+  - The live site and local development share one Stripe sandbox, so Render also receives the events from local testing (harmless: no matching contract or account in Neon).
+  - The live webhook endpoints use API version `2026-11-18.preview` while the library uses `2026-11-18.endive`; the fields the webhook reads are the same.
+  - No CI: a broken commit on `main` is only caught by Render's build or by hand.
+- Found while going live (2026-12-18): the seed once ran on Neon by mistake (its public-password accounts were live); the database was reset with `prisma migrate reset --skip-seed` and the admin created with the script. `npx prisma` run from the repo root downloads Prisma 7: always run Prisma commands in `backend/` (`npx --no-install prisma …`).
+- Revisit if: real users (then a paid always-on plan, a login rate limit, refresh tokens, D-003, D-023), live payments (D-004), or more than one backend instance (D-020).

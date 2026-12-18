@@ -64,7 +64,9 @@ It is a React single-page app (`frontend/`, port 5173) talking to an Express JSO
 - Backend: in `payout.service` the claim-first payout paths, `refundContractPayment`, `runRefundCheck` and `cancelContract`; new `dispute.service` (`openDispute`, `listDisputes`, `getDisputeCase`, `decideDispute`) and `admin.service` (`getAdminOverview`, `listUsers`, `setUserSuspended`, `listAdminContracts`); in `contract.service` `markContractCancelled`, `closeContractCheckout` and a conditional save in `startContractCheckout`. New routes `POST /contracts/:id/cancel`, `POST /contracts/:id/dispute` and `routes/admin.routes.ts` (8 admin-only routes). `lib/socket.ts` gets `disconnectUser`. The minute job in `server.ts` now runs the payout check and then the refund check. A suspended user's token gets 401. New migration `cancellations_and_disputes`.
 - Frontend: in `ContractDetailPage` the local `CancelButton`, `OpenDisputeButton`, `ContractActions` ("Something wrong?"), `DisputeCard` and `CancelledCard`, plus the disputed and refund states of `NextStep`. `ContractListPage` notes for refunds and disputes (the Active tab also shows DISPUTED). New `features/admin/` (`adminApi`, `AdminOverviewPage` (the admin's dashboard), `AdminDisputesPage`, `AdminDisputePage`, `AdminUsersPage`, `AdminContractsPage`), the `'Admin'` cache tag, and any 401 with a saved token logs the user out with a toast (`app/api.ts`). No new library.
 
-**Planned modules:** none. Next is the deployment (D-023).
+**Deployment (D-024):** the frontend runs on Vercel, the backend (one instance, with the minute check and Socket.IO) on Render, PostgreSQL on Neon. The browser calls the Render API directly (CORS allows only `FRONTEND_URL`) and opens the chat socket there (`VITE_SOCKET_URL`). Stripe sends the checkout events and `account.updated` to two webhook endpoints with their own secrets; the webhook accepts either. The first admin comes from `prisma/create-admin.ts`.
+
+**Planned modules:** none.
 
 ## Flow of the main feature(s)
 
