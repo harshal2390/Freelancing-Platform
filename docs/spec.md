@@ -1,6 +1,6 @@
 # FreelanceHub — Product Spec (MVP)
 
-> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014). Stripe onboarding and bid details added 2026-12-11 (D-015). Hiring and escrow funding details added 2026-12-11 (D-016). Notifications removed on 2026-12-12: Socket.IO is for chat only (D-018). Chat details added 2026-12-12 (D-019). Delivery and payout details added 2026-12-13 (D-020). Cancellation, refunds, disputes and the admin panel added 2026-12-14 (D-021). Payment environment notice added 2026-12-17 (D-022). The MVP ends with Slice 8 (D-023, 2026-12-17).
+> Status: **v2 · 2026-12-10 · complete**. All product questions are answered (simplified scope D-012, images D-014). Stripe onboarding and bid details added 2026-12-11 (D-015). Hiring and escrow funding details added 2026-12-11 (D-016). Notifications removed on 2026-12-12: Socket.IO is for chat only (D-018). Chat details added 2026-12-12 (D-019). Delivery and payout details added 2026-12-13 (D-020). Cancellation, refunds, disputes and the admin panel added 2026-12-14 (D-021). Payment environment notice added 2026-12-17 (D-022). The MVP ends with Slice 8 (D-023, 2026-12-17). Live on Vercel + Render + Neon, Stripe test mode (D-024, 2026-12-18).
 > Tech stack and decisions: see [decisions.md](decisions.md).
 > Purpose: an escrow-protected freelancing marketplace for IT projects. The employer pays up front, the platform holds the money, and the freelancer is paid when the work is approved.
 
@@ -324,6 +324,7 @@ The `CancellationRequest` table from v1 was removed (§3.8 needs no request reco
 | 2026-12-14 | Cancellation, refunds, disputes, admin panel; claim first, then pay (D-021)    |
 | 2026-12-17 | Product wording; a "Test environment" notice while on Stripe test keys (D-022) |
 | 2026-12-17 | The MVP ends with Slice 8; next is deployment (D-023)                          |
+| 2026-12-18 | Live on Vercel + Render + Neon, free tiers, Stripe test mode (D-024)           |
 
 D-012 in short: US/USD only. No job deadline (contract due date only). Job states OPEN / IN_PROGRESS / COMPLETED / CANCELLED, with edit and delete while OPEN. Everyone browses jobs. Employers see bidders' profiles only. A complete profile is needed to bid. Bids can't be edited, only withdrawn. No hourly rate. No "request changes". A dispute is decided by the admin (release or refund, no split). Only the freelancer can cancel after funding. Freelancer fee 10% only, and the platform pays Stripe's fees. 5 notification triggers (removed later by D-018). Text-only chat. Search by title + skills. (Images were later added by D-014: only a profile photo and a job cover image.)
 
